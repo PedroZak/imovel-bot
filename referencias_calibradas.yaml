@@ -1,28 +1,28 @@
 # Gerado automaticamente por calibragem/calibrar.py — não editar à mão.
 # main.py mescla este arquivo com config.yaml na inicialização.
 
-gerado_em: '2026-11-01T12:53:20.911231+00:00'
+gerado_em: '2026-12-02T01:39:07.025894+00:00'
 regions:
   sp_capital:
     Vila Mariana:
-      compra_m2: 12010.0
+      compra_m2: 12020.0
       fonte: atlas
     Paraíso:
-      compra_m2: 12010.0
+      compra_m2: 12020.0
       fonte: atlas
     Vila Clementino:
-      compra_m2: 12010.0
+      compra_m2: 12020.0
       fonte: atlas
     Moema:
-      compra_m2: 14127.0
+      compra_m2: 14132.0
       fonte: atlas
     Pinheiros:
-      compra_m2: 13335.0
+      compra_m2: 13333.0
       fonte: atlas
     Jardim Paulista:
-      compra_m2: 13800.0
+      compra_m2: 13835.0
       fonte: atlas
     Itaim Bibi:
-      compra_m2: 14362.0
+      compra_m2: 14364.0
       fonte: atlas
 divergencias: []
