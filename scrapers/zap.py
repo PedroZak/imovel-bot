@@ -52,7 +52,14 @@ def buscar(cfg: dict, portal: Portal = "ZAP") -> list[Listing]:
         try:
             resp = session.get(url, timeout=20)
             if resp.status_code == 403 or "cf-mitigated" in resp.headers:
-                logger.warning(f"{portal} bloqueado pelo Cloudflare. Considere Apify.")
+                # ERROR (não warning): o painel de saúde do dashboard só
+                # captura ERROR (main._CapturaErros) — como warning, o bloqueio
+                # aparecia como um vago "sem resultados". Do IP residencial
+                # (PC do usuário) passa; do GitHub Actions o Cloudflare barra
+                # desde nov/2026 (ver CLAUDE.md, "Bugs corrigidos" #29).
+                logger.error(
+                    f"{portal} bloqueado pelo Cloudflare (HTTP {resp.status_code}) na p.{pagina}"
+                )
                 break
             resp.raise_for_status()
         except requests.RequestException as e:

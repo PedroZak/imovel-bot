@@ -98,6 +98,8 @@ def _resumir_erro(msg: str) -> str:
     pag = re.search(r"(?:p\.|página=)(\d+)", msg)
     if cod and cod.group(1) == "403":
         base = "bloqueada (HTTP 403)"
+    elif "Cloudflare" in msg:  # desafio do Cloudflare sem 403 explícito
+        base = "bloqueada (Cloudflare)"
     elif cod:
         base = f"erro HTTP {cod.group(1)}"
     else:
