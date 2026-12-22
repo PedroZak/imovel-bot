@@ -248,6 +248,10 @@ def _montar_html(
       Fica guardado <b>só neste navegador</b> (localStorage) — nunca é
       enviado a lugar nenhum além da API do próprio GitHub.
     </p>
+    <p class="modal-hint">
+      ⏰ O token <b>tem validade</b> (você escolhe ao criar, até 1 ano). Quando
+      vence, o botão dá erro 401 — é só gerar outro e colar aqui. Anote a data.
+    </p>
     <label>Token (PAT)
       <input type="password" id="cfg-token" placeholder="github_pat_...">
     </label>
@@ -1056,11 +1060,28 @@ function rodarAgora() {
       btn.textContent = '✅';
       setTimeout(function() { window.open('https://github.com/' + GITHUB_REPO + '/actions', '_blank'); }, 500);
     } else {
-      return res.text().then(function(txt) { throw new Error(res.status + ': ' + txt); });
+      return res.text().then(function(txt) {
+        var err = new Error(res.status + ': ' + txt);
+        err.status = res.status;
+        throw err;
+      });
     }
   }).catch(function(e) {
     btn.textContent = '❌';
-    alert('Falha ao disparar: ' + e.message + '\\n\\nConfira se o token ainda é válido e tem permissão \"Actions: Read and write\" neste repositório.');
+    if (e.status === 401) {
+      // 401 "Bad credentials" = o GitHub não reconhece o token: expirou
+      // (token fine-grained sempre tem validade) ou foi revogado. Não adianta
+      // tentar de novo — abre a tela pra colar um novo.
+      alert('O token do GitHub não vale mais (erro 401): provavelmente expirou ou foi revogado.\\n\\nGere outro em github.com/settings/personal-access-tokens/new (permissão \"Actions: Read and write\" só neste repositório) e cole na tela que vai abrir.');
+      abrirConfig();
+      document.getElementById('cfg-token').value = '';
+    } else if (e.status === 403 || e.status === 404) {
+      // Token válido mas sem acesso a este repositório/workflow.
+      alert('O token foi aceito, mas não tem permissão para rodar o workflow (erro ' + e.status + ').\\n\\nConfira se ele é do repositório ' + GITHUB_REPO + ' e tem \"Actions: Read and write\".');
+      abrirConfig();
+    } else {
+      alert('Falha ao disparar: ' + e.message);
+    }
   }).finally(function() {
     setTimeout(function() { btn.disabled = false; btn.textContent = textoOriginal; }, 4000);
   });
