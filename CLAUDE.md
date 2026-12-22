@@ -186,9 +186,9 @@ pwa/                        manifest.webmanifest + sw.js + icon.svg —
 
 | Fonte | Status | Detalhe |
 |---|---|---|
-| ZAP | ✅ Funciona | Via fallback JSON-LD. `__NEXT_DATA__` sumiu do site ao vivo, causa desconhecida, mas não importa — o fallback cobre. ~430-440 anúncios/rodada em sp_capital. |
-| OLX | ✅ Funciona | Site migrou pra Next.js App Router (RSC streaming) — `__NEXT_DATA__` sumiu de vez, parser reescrito pra ler o novo formato. 247 anúncios coletados em sp_capital no teste ao vivo. Ver "Bugs corrigidos" #7. |
-| VivaReal | ✅ Ativado (só SP capital) | `main.py:_viva_real_aplicavel()` só chama pra sp_capital — `scrapers/zap.py`'s SEARCH_URL do VivaReal é fixo em SP, sem slug por região; chamar em Campinas/Piracicaba traria resultado errado. 438 anúncios coletados no teste ao vivo. |
+| ZAP | ✅ Local (22/12/2026) · ❌ Actions bloqueado desde nov/2026 (ver #29) | Via fallback JSON-LD. `__NEXT_DATA__` sumiu do site ao vivo, causa desconhecida, mas não importa — o fallback cobre. ~430-440 anúncios/rodada em sp_capital. |
+| OLX | ✅ Local (22/12/2026) · ⚠️ Actions: 403 (#28/#29) | Site migrou pra Next.js App Router (RSC streaming) — `__NEXT_DATA__` sumiu de vez, parser reescrito pra ler o novo formato. 247 anúncios coletados em sp_capital no teste ao vivo. Ver "Bugs corrigidos" #7. |
+| VivaReal | ✅ Local (22/12/2026) · ❌ Actions bloqueado desde nov/2026 (ver #29) · só SP capital | `main.py:_viva_real_aplicavel()` só chama pra sp_capital — `scrapers/zap.py`'s SEARCH_URL do VivaReal é fixo em SP, sem slug por região; chamar em Campinas/Piracicaba traria resultado errado. 438 anúncios coletados no teste ao vivo. |
 | QuintoAndar | ✅ Testado ao vivo (15/09/2026) | API interna via engenharia reversa (captura HAR) — site é SPA puro, sem SSR. 97 listings em sp_capital no teste isolado; testado também combinado com OLX+ZAP (`--fonte todos`). |
 | Calibragem (Atlas + mediana móvel) | ✅ Testada ao vivo | 5/6 bairros de sp_capital retornaram valor do Atlas de primeira. `referencias_calibradas.yaml` gerado e validado. |
 | Caixa (Tier 3, leilão) | ✅ Reescrito e testado ao vivo (04/09/2026), agora cobre 3 cidades (11/09/2026) | Site mudou de layout por completo desde a versão anterior. Reescrito do zero pro fluxo real (3 chamadas AJAX + 1 GET de detalhe por imóvel). Pipeline completo (scraper→scorer→dashboard) sem erro. Ver "Bugs corrigidos" #9 — inclui uma mudança de design, não só bug: filtro hard de ocupação foi removido (dado sumiu do site). Desde 11/09 busca São Paulo (395 imóveis no teste), Campinas (42) e Piracicaba (37), não só SP capital — ver "Bugs corrigidos" #12. |
@@ -882,6 +882,42 @@ cronológica:
     ausentes vieram marcados, erro com a página), render mobile no modo
     claro (modo escuro dos elementos novos não foi conferido — usam as
     mesmas variáveis de cor dos demais).
+
+29. **Botão com 401 + fontes zeradas no Actions (22/12/2026)** — usuário
+    mandou prints do celular: "Rodar agora" dava `401 Bad credentials` e o
+    painel mostrava 7 fontes com problema. Diagnóstico medido:
+    - **401 = PAT fine-grained expirado/revogado**, não bug de código. O
+      último disparo que funcionou foi em 15/12; o PAT foi criado em
+      16/09 (validade típica de 90 dias). Só o usuário pode gerar outro
+      (github.com/settings/personal-access-tokens/new, "Actions: Read and
+      write" só neste repo) e colar em ⚙. Código: `rodarAgora()` em
+      `notifier/dashboard.py` agora trata 401 (mensagem clara + abre a tela
+      de configuração com o campo vazio) e 403/404 (token sem acesso ao
+      repo); o modal avisa que o token tem validade.
+    - **ZAP/VivaReal zerados no Actions desde meados de nov/2026**: 450
+      anúncios no run de 01/11 e 0 em todos os runs de 16/11 em diante
+      ("bloqueado pelo Cloudflare"). OLX segue com o 403 já conhecido (#28).
+    - **Do PC do usuário (IP residencial) as 3 fontes funcionam**: em
+      22/12, sp_capital trouxe ZAP 441, VivaReal 447 e OLX 239 anúncios;
+      até `requests` puro passa no ZAP/VivaReal e os parsers estão intactos.
+      Conclusão: o bloqueio é por **IP de datacenter do runner do GitHub**,
+      não por fingerprint TLS nem por mudança de HTML — trocar de cliente
+      HTTP/`impersonate` não é a solução.
+    - **Painel de fontes**: o bloqueio do ZAP era `logger.warning` (que o
+      painel não captura) e aparecia como "sem resultados"; agora é `ERROR`
+      com o código HTTP (`scrapers/zap.py`) e `main._resumir_erro` também
+      reconhece o desafio do Cloudflare sem 403 ("bloqueada (Cloudflare)").
+    - **Decisão: NÃO tentar contornar o bloqueio do Cloudflare no Actions**
+      (sonda de clientes/headless/proxy pra furar o bloqueio por IP foi
+      cogitada e descartada). Caminhos legítimos, pendentes de decisão do
+      usuário: (a) rodar a coleta no próprio PC — `testar.bat` opção 6 já
+      roda o Tier 1 com o IP residencial; falta publicar o dashboard
+      resultante; (b) runner self-hosted no PC executando o `rodar-bot.yml`
+      (usa o IP do usuário; o PC precisa estar ligado; o repo é público,
+      então só com o workflow exclusivamente `workflow_dispatch`, sem
+      triggers de PR, e seguindo as ressalvas do GitHub); (c) aceitar que no
+      Actions só o QuintoAndar coleta (a memória de 7 dias não cobre
+      semanas de buraco).
 
 ## Backlog conhecido (não resolvido, com contexto)
 
