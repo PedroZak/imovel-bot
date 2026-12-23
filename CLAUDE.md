@@ -919,6 +919,12 @@ cronológica:
       Actions só o QuintoAndar coleta (a memória de 7 dias não cobre
       semanas de buraco).
 
+    - **Caixa também bloqueada no Actions (medido em 23/12/2026)**: 255
+      leilões em 23/10, 0 agora, com HTTP 403 nas 3 cidades. Do PC, no mesmo
+      dia: 716 (SP), 52 (Campinas) e 94 (Piracicaba). O 403 era engolido por
+      `_listar_ids` e virava "0 imóveis"; agora é `logger.error` e aparece no
+      painel. No Actions só QuintoAndar e Resale ainda respondem.
+
 ## Backlog conhecido (não resolvido, com contexto)
 
 - **Campinas/Piracicaba com calibragem fraca** — sem fonte tipo Atlas
