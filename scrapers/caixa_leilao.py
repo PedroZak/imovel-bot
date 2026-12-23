@@ -179,6 +179,12 @@ def _listar_ids(s: requests.Session, estado: str, cidade: str, tipo: str) -> lis
     }, timeout=20)
     resp.encoding = "utf-8"
 
+    # ERROR (não warning/exceção): é o que o painel de fontes captura
+    # (main._CapturaErros). Sem isso, um bloqueio vira "0 leilões" mudo.
+    if resp.status_code != 200:
+        logger.error(f"Caixa: busca recusada (HTTP {resp.status_code}), cidade {cidade}")
+        return []
+
     if "Nenhum" in resp.text or "Ocorreu" in resp.text:
         return []
 
@@ -188,7 +194,11 @@ def _listar_ids(s: requests.Session, estado: str, cidade: str, tipo: str) -> lis
     if not ids:
         with open("data/debug_caixa.html", "w", encoding="utf-8") as f:
             f.write(resp.text)
-        logger.debug("Caixa: resposta sem hdnImov salva em data/debug_caixa.html")
+        titulo = re.search(r"<title>([^<]*)", resp.text, re.I)
+        logger.error(
+            f"Caixa: resposta sem lista de imóveis, cidade {cidade} "
+            f"({len(resp.text)} bytes, título: {titulo.group(1).strip()[:60] if titulo else '—'})"
+        )
 
     return ids
 
