@@ -50,6 +50,13 @@ REFERENCIAS_CALIBRADAS_PATH = "referencias_calibradas.yaml"
 # antigo de propósito — trocá-las apagaria o token que o usuário já salvou.
 _NOME_APP = "Domus"
 
+# Página de criação do token já preenchida (nome, validade e permissão). O
+# repositório não dá pra preencher por URL — o usuário escolhe na página.
+_URL_NOVO_TOKEN = (
+    "https://github.com/settings/personal-access-tokens/new"
+    "?name=Domus&target_name=PedroZak&expires_in=365&actions=write"
+)
+
 # Marca (casa com porta em arco romano, mesma de pwa/icon.svg) — inline pra não depender
 # de arquivo externo no dashboard aberto localmente (file://).
 _LOGO_SVG = (
@@ -242,15 +249,14 @@ def _montar_html(
   <div class="modal">
     <h2>⚙ Configurações</h2>
     <p class="modal-hint">🔧 Última calibração de preços: <b>{_esc(calibracao)}</b></p>
+    <a class="btn-token" href="{_esc(_URL_NOVO_TOKEN)}" target="_blank" rel="noopener noreferrer">🔑 Gerar token no GitHub</a>
     <p class="modal-hint">
-      Cole um token de acesso pessoal (fine-grained) do GitHub, com
-      permissão <b>Actions: Read and write</b> só neste repositório.
-      Fica guardado <b>só neste navegador</b> (localStorage) — nunca é
-      enviado a lugar nenhum além da API do próprio GitHub.
+      Entre na sua conta. Em <b>Repository access</b>, marque <b>Only select
+      repositories</b> e escolha <b>imovel-bot</b>. Toque em <b>Generate
+      token</b>, copie e cole abaixo. O resto já vem preenchido.
     </p>
     <p class="modal-hint">
-      ⏰ O token <b>tem validade</b> (você escolhe ao criar, até 1 ano). Quando
-      vence, o botão dá erro 401 — é só gerar outro e colar aqui. Anote a data.
+      Fica guardado só neste navegador e vale 1 ano. Quando vencer, gere outro aqui.
     </p>
     <label>Token (PAT)
       <input type="password" id="cfg-token" placeholder="github_pat_...">
@@ -755,6 +761,9 @@ header h1 { margin: 0; font-size: 1.15rem; font-weight: 600; letter-spacing: 0.0
          display: flex; flex-direction: column; gap: 0.9rem; }
 .modal h2 { margin: 0; font-size: 1.1rem; }
 .modal-hint { margin: 0; font-size: 0.82rem; color: var(--muted); line-height: 1.5; }
+.btn-token { display: block; text-align: center; padding: 0.65rem 0.8rem; border-radius: 8px;
+             background: var(--accent); color: #fff; font-weight: 600; font-size: 0.9rem;
+             text-decoration: none; }
 .modal label { display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.82rem; color: var(--muted); }
 .modal input[type=password], .modal select { padding: 0.5rem 0.6rem; border: 1px solid var(--border);
               border-radius: 6px; font-size: 0.9rem; color: var(--fg); background: var(--bg); }
@@ -1072,7 +1081,7 @@ function rodarAgora() {
       // 401 "Bad credentials" = o GitHub não reconhece o token: expirou
       // (token fine-grained sempre tem validade) ou foi revogado. Não adianta
       // tentar de novo — abre a tela pra colar um novo.
-      alert('O token do GitHub não vale mais (erro 401): provavelmente expirou ou foi revogado.\\n\\nGere outro em github.com/settings/personal-access-tokens/new (permissão \"Actions: Read and write\" só neste repositório) e cole na tela que vai abrir.');
+      alert('O token do GitHub não vale mais (erro 401): provavelmente expirou ou foi revogado.\\n\\nNa próxima tela, toque em \"Gerar token no GitHub\" e cole o novo token.');
       abrirConfig();
       document.getElementById('cfg-token').value = '';
     } else if (e.status === 403 || e.status === 404) {
