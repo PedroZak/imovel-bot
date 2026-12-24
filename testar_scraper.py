@@ -58,7 +58,7 @@ def carregar_config_regiao(regiao: str) -> dict:
             )
         # Sobrepõe os campos da região no bloco mercado (mesma lógica
         # que main.py:_construir_config_regiao usa)
-        for campo in ("preco_max", "preco_min", "score_minimo", "slug_olx", "slug_zap", "quintoandar"):
+        for campo in ("preco_max", "preco_min", "condominio_max", "score_minimo", "slug_olx", "slug_zap", "quintoandar"):
             if info.get(campo) is not None:
                 mc[campo] = info[campo]
         mc["cidades_excluidas"] = info.get("cidades_excluidas", [])

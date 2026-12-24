@@ -76,8 +76,22 @@ mercado:
         slug: "sao-paulo-sp-brasil"
         coordenada: {lat: -23.5505, lng: -46.6333}
         viewport: {north: -23.35, south: -23.80, east: -46.36, west: -46.83}
+        cidade: "São Paulo"
+        # Caixas em volta dos bairros-alvo, tiradas das coordenadas reais dos
+        # anúncios (24/12/2026) com folga. Bairro novo em bairros_referencia
+        # precisa estar coberto por alguma caixa daqui.
+        areas:
+          vila_mariana_clementino_paraiso: {north: -23.567, south: -23.612, east: -46.618, west: -46.656}
+          moema:           {north: -23.588, south: -23.620, east: -46.648, west: -46.680}
+          jardim_paulista: {north: -23.551, south: -23.585, east: -46.647, west: -46.680}
+          itaim_bibi:      {north: -23.573, south: -23.600, east: -46.664, west: -46.692}
+          pinheiros:       {north: -23.546, south: -23.578, east: -46.670, west: -46.707}
       preco_max: 500000
-      score_minimo: 60
+      # R$1.500 (era 1.000): o QuintoAndar informa condomínio + IPTU somados.
+      condominio_max: 1500
+      # 80 (era 60): com a busca por bairro, quase tudo que passa nos filtros
+      # tirava mais de 60 e a nota não separava nada.
+      score_minimo: 80
       cidades_excluidas:
         - "santo andre"
         - "sao bernardo"
@@ -129,6 +143,10 @@ mercado:
         slug: "campinas-sp-brasil"
         coordenada: {lat: -22.9099, lng: -47.0626}
         viewport: {north: -22.80, south: -23.02, east: -46.95, west: -47.20}
+        areas:
+          cambui:   {north: -22.882, south: -22.910, east: -47.040, west: -47.064}
+          taquaral: {north: -22.870, south: -22.900, east: -47.036, west: -47.070}
+          mansoes_e_parque_universidades: {north: -22.820, south: -22.860, east: -47.030, west: -47.075}
       preco_max: 600000
       score_minimo: 45
       cidades_excluidas: []     # sem exclusão — a própria região é Campinas
@@ -158,9 +176,18 @@ mercado:
         slug: "piracicaba-sp-brasil"
         coordenada: {lat: -22.7338, lng: -47.6476}
         viewport: {north: -22.40, south: -23.05, east: -47.30, west: -47.95}
+        # A API devolve zero se a área não incluir Americana; então lê a área
+        # larga e descarta as outras cidades (o "Centro" de Americana era
+        # avaliado como se fosse o de Piracicaba).
+        cidade: "Piracicaba"
       preco_max: 500000
       score_minimo: 42
-      cidades_excluidas: []
+      cidades_excluidas:
+        - "americana"
+        - "santa barbara d'oeste"
+        - "limeira"
+        - "nova odessa"
+        - "monte mor"
       bairros_referencia:
         # AINDA NÃO CALIBRADO — estimativa própria, sem validação externa
         "São Dimas":

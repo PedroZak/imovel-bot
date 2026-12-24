@@ -925,6 +925,31 @@ cronológica:
       `_listar_ids` e virava "0 imóveis"; agora é `logger.error` e aparece no
       painel. No Actions só QuintoAndar e Resale ainda respondem.
 
+30. **Busca do QuintoAndar por bairro + novos limites de SP (24/12/2026)** —
+    usuário via só 1–2 resultados em SP e suspeitou de cobertura. Medido: o
+    bot lia 120 de 80.649 anúncios da faixa de preço (5 páginas da CIDADE, e o
+    filtro de bairro só depois). Agora `quintoandar.areas` (config.yaml) tem
+    caixas em volta dos bairros-alvo, tiradas das coordenadas reais dos
+    anúncios, e o scraper lê cada uma por inteiro, com área/quartos mínimos
+    já na consulta. Ao vivo: SP 1.432 lidos/227 aprovados, Campinas 1.615/164,
+    Piracicaba 377/41, ~2min15 no total.
+    - **Bairro novo em `bairros_referencia` exige caixa que o cubra** em
+      `areas`; senão nunca aparece.
+    - A API ignora `neighborhoods` e o slug de bairro; recusa (400) paginar
+      além de 1.000, daí `_dividir()`; `pageSize` 50 devolve a mesma lista que
+      24, e 100 não.
+    - **Piracicaba misturava cidades**: a API só responde a uma área que
+      inclua Americana, e o "Centro" de Americana era avaliado como o de
+      Piracicaba (22 dos 24 primeiros). `quintoandar.cidade` descarta outras
+      cidades; `cidades_excluidas` barra os que já estavam na memória.
+    - Anúncios agora trazem lat/lng: caminhabilidade exata, sem Nominatim.
+    - SP: `condominio_max` 1500 (era 1000; a fonte soma o IPTU) e
+      `score_minimo` 80 (era 60). **Preço mantido em 500 mil por decisão do
+      usuário.** `condominio_max` virou campo por região.
+    - Pendentes: ZAP por bairro (URL funciona pra Moema e Pinheiros, 404 nas
+      tentativas pra Vila Mariana e Vila Clementino); repetidos do mesmo
+      imóvel (~15% na amostra); `aluguel_m2` de ago/2026 abaixo do pedido hoje.
+
 ## Backlog conhecido (não resolvido, com contexto)
 
 - **Campinas/Piracicaba com calibragem fraca** — sem fonte tipo Atlas

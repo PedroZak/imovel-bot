@@ -31,11 +31,15 @@ from typing import Optional
 import requests
 
 from scrapers.base import Listing
+from utils.bairro import normalizar
 
 logger = logging.getLogger(__name__)
 
 API_URL = "https://apigw.prod.quintoandar.com.br/house-listing-search/v3/search/list"
-PAGE_SIZE = 24
+PAGE_SIZE = 50         # com 100 a API devolve uma lista diferente
+MAX_RESULTADOS = 1000  # a API recusa (HTTP 400) paginação além disso
+MAX_DIVISOES = 3
+PAUSA = 0.7            # segundos entre requisições
 
 HEADERS = {
     "accept": "application/json",
@@ -49,7 +53,7 @@ HEADERS = {
 FIELDS = [
     "id", "salePrice", "area", "bedrooms", "bathrooms", "parkingSpaces",
     "iptuPlusCondominium", "address", "regionName", "neighbourhood", "city",
-    "imageList", "type", "forSale", "isPrimaryMarket",
+    "imageList", "type", "forSale", "isPrimaryMarket", "location",
 ]
 
 
@@ -57,56 +61,86 @@ FIELDS = [
 
 def buscar(cfg: dict) -> list[Listing]:
     """
-    Busca a região configurada em cfg['mercado']['quintoandar']
-    (slug/coordenada/viewport — ver config.yaml). Região sem esse bloco
-    configurado é pulada silenciosamente (log debug), não é erro —
-    permite ativar QuintoAndar região por região conforme for validando
-    cobertura, sem quebrar as que ainda não têm coordenada definida.
+    Busca a região configurada em cfg['mercado']['quintoandar'] (ver
+    config.yaml). Região sem slug/coordenada é pulada (log debug).
+
+    `areas`: caixas só em volta dos bairros-alvo — o bairro é filtrado ANTES
+    da leitura. Sem isso (lendo o começo da cidade inteira) o bot via 120 de
+    ~80 mil anúncios de SP. O campo `neighborhoods` da API é ignorado por ela
+    (testado em 24/12/2026), por isso o recorte é geográfico; sobra de bairro
+    vizinho dentro da caixa cai no filtro de bairro do scorer. Sem `areas`,
+    usa o `viewport` da cidade.
+
+    `cidade` (opcional): descarta anúncio de outra cidade. Necessário em
+    Piracicaba, onde a API só responde a uma área larga que inclui Americana.
     """
-    mc = cfg.get("mercado", {})
-    qa = mc.get("quintoandar")
-    if not qa or not qa.get("slug") or not qa.get("coordenada") or not qa.get("viewport"):
-        logger.debug("QuintoAndar: região sem slug/coordenada/viewport configurados, pulando")
+    qa = cfg.get("mercado", {}).get("quintoandar")
+    if not qa or not qa.get("slug") or not qa.get("coordenada"):
+        logger.debug("QuintoAndar: região sem slug/coordenada configurados, pulando")
         return []
 
+    areas = list((qa.get("areas") or {}).values()) or [qa.get("viewport")]
+    so_cidade = normalizar(qa.get("cidade") or "")
+    encontrados: dict[str, Listing] = {}   # por id: as caixas se sobrepõem
+    for area in filter(None, areas):
+        for listing in _buscar_area(cfg, qa, area):
+            if so_cidade and normalizar(listing.cidade) != so_cidade:
+                continue
+            encontrados[listing.id] = listing
+    return list(encontrados.values())
+
+
+def _buscar_area(cfg: dict, qa: dict, viewport: dict, nivel: int = 0) -> list[Listing]:
+    """Lê todas as páginas de uma caixa; se passar do teto da API, divide em 2."""
     listings: list[Listing] = []
     offset = 0
 
-    for pagina in range(1, 6):
-        corpo = _montar_corpo(cfg, qa, offset)
+    while offset + PAGE_SIZE <= MAX_RESULTADOS:
+        pagina = offset // PAGE_SIZE + 1
         try:
-            resp = requests.post(API_URL, json=corpo, headers=HEADERS, timeout=20)
+            resp = requests.post(
+                API_URL, json=_montar_corpo(cfg, qa, offset, viewport),
+                headers=HEADERS, timeout=20,
+            )
             resp.raise_for_status()
-        except requests.RequestException as e:
+            hits = resp.json().get("hits", {})
+        except (requests.RequestException, ValueError) as e:
             logger.error(f"QuintoAndar erro p.{pagina}: {e}")
             break
 
-        try:
-            data = resp.json()
-        except ValueError as e:
-            logger.error(f"QuintoAndar: resposta não é JSON válido: {e}")
-            break
+        total = hits.get("total", {}).get("value", 0)
+        if offset == 0 and total > MAX_RESULTADOS and nivel < MAX_DIVISOES:
+            time.sleep(PAUSA)
+            return [
+                l for metade in _dividir(viewport)
+                for l in _buscar_area(cfg, qa, metade, nivel + 1)
+            ]
 
-        hits = data.get("hits", {}).get("hits", [])
-        if not hits:
-            break
-
-        novos = [l for l in (_item_para_listing(h) for h in hits) if l]
-        listings.extend(novos)
-        logger.info(f"QuintoAndar p.{pagina}: {len(novos)} anúncios")
+        itens = hits.get("hits", [])
+        listings.extend(l for l in (_item_para_listing(h) for h in itens) if l)
 
         offset += PAGE_SIZE
-        total = data.get("hits", {}).get("total", {}).get("value", 0)
-        if offset >= total:
+        if not itens or offset >= total:
             break
-        time.sleep(1.5)
+        time.sleep(PAUSA)
 
+    logger.info(f"QuintoAndar: {len(listings)} anúncios lidos na área")
+    time.sleep(PAUSA)
     return listings
+
+
+def _dividir(v: dict) -> list[dict]:
+    """Corta a caixa ao meio pelo lado maior."""
+    if v["north"] - v["south"] >= v["east"] - v["west"]:
+        meio = (v["north"] + v["south"]) / 2
+        return [{**v, "south": meio}, {**v, "north": meio}]
+    meio = (v["east"] + v["west"]) / 2
+    return [{**v, "west": meio}, {**v, "east": meio}]
 
 
 # ── Montagem da requisição ──────────────────────────────────────
 
-def _montar_corpo(cfg: dict, qa: dict, offset: int) -> dict:
+def _montar_corpo(cfg: dict, qa: dict, offset: int, viewport: dict) -> dict:
     mc = cfg.get("mercado", {})
     return {
         "slug": qa["slug"],
@@ -120,7 +154,7 @@ def _montar_corpo(cfg: dict, qa: dict, offset: int) -> dict:
             "businessContext": "SALE",
             "location": {
                 "coordinate": qa["coordenada"],
-                "viewport": qa["viewport"],
+                "viewport": viewport,
                 "neighborhoods": [],
                 "countryCode": "BR",
             },
@@ -134,11 +168,11 @@ def _montar_corpo(cfg: dict, qa: dict, offset: int) -> dict:
             "availability": "ANY",
             "occupancy": "ANY",
             "houseSpecs": {
-                "area": {"range": {}},
+                "area": {"range": _minimo(mc.get("area_min"))},
                 "houseTypes": ["Apartamento"],
                 "amenities": [], "installations": [],
                 "bathrooms": {"range": {}},
-                "bedrooms": {"range": {}},
+                "bedrooms": {"range": _minimo(mc.get("quartos_min"))},
                 "parkingSpace": {"range": {}},
                 "suites": {"range": {}},
             },
@@ -146,6 +180,10 @@ def _montar_corpo(cfg: dict, qa: dict, offset: int) -> dict:
         },
         "locationDescriptions": [{"description": qa["slug"]}],
     }
+
+
+def _minimo(valor) -> dict:
+    return {"min": valor} if valor else {}
 
 
 # ── Parsing ──────────────────────────────────────────────────
@@ -185,6 +223,8 @@ def _item_para_listing(hit: dict) -> Optional[Listing]:
         # "condomínio vs IPTU" não fica exato pra essa fonte.
         condominio = s.get("iptuPlusCondominium")
 
+        local = s.get("location") or {}
+
         fotos = [
             f"https://quintoandar.com.br/img/v2/med/{img}"
             for img in (s.get("imageList") or [])[:3]
@@ -203,6 +243,8 @@ def _item_para_listing(hit: dict) -> Optional[Listing]:
             url=f"https://www.quintoandar.com.br/imovel/{list_id}/comprar",
             condominio=condominio,
             endereco=s.get("address"),
+            lat=local.get("lat"),
+            lng=local.get("lon"),
             fotos=fotos,
             fonte="quintoandar",
         )
