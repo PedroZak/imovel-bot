@@ -35,6 +35,9 @@ class ScoreResult:
     # banheiros ou referência de bairro).
     flip:               Optional["FlipResult"] = None
 
+    # Outros anúncios parecidos do mesmo endereço — ver utils/agrupar.py.
+    similares:          list = field(default_factory=list)
+
 
 @dataclass
 class FlipResult:

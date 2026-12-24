@@ -176,7 +176,7 @@ def _construir_config_regiao(cfg: dict, info: dict) -> dict:
     cfg_regiao = copy.deepcopy(cfg)
     mc = cfg_regiao.setdefault("mercado", {})
 
-    for campo in ("preco_max", "preco_min", "condominio_max", "score_minimo", "slug_olx", "slug_zap", "quintoandar"):
+    for campo in ("preco_max", "preco_min", "condominio_max", "desconto_max_pct", "score_minimo", "slug_olx", "slug_zap", "quintoandar"):
         if info.get(campo) is not None:
             mc[campo] = info[campo]
 

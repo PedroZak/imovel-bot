@@ -490,6 +490,8 @@ def _montar_tab_paineis(nomes: list, slugs: dict, regioes: dict, montar_card_fn)
         paineis.append(
             f'<div class="tab-panel" data-tab="{slugs[nome]}" style="display:{display}">'
             f"{cards}"
+            f'<div class="mais"><span class="mais-txt"></span>'
+            f'<button type="button" onclick="mostrarMais(this)">Mostrar mais</button></div>'
             f"</div>"
         )
     return "".join(paineis)
@@ -509,7 +511,7 @@ def _montar_card_mercado(r: "ScoreResult") -> str:
     detalhes_html = _montar_breakdown(r.breakdown) + justificativas_html + _montar_flip(r)
 
     return f"""<article class="card{' card-antigo' if l.visto_por_ultimo else ''}" data-score="{r.score}" data-preco="{l.preco or ''}" \
-data-area="{l.area or ''}" data-precom2="{l.preco_m2 or ''}">
+data-area="{l.area or ''}" data-precom2="{l.preco_m2 or ''}" data-desconto="{r.desconto_pct or 0:.4f}">
   <div class="card-foto">
     {foto_html}
     <span class="badge-foto badge-fonte-foto" title="Fonte: {l.fonte}">{fonte_emoji}</span>
@@ -539,9 +541,26 @@ data-area="{l.area or ''}" data-precom2="{l.preco_m2 or ''}">
     <a class="card-link" href="{_esc(l.url)}" target="_blank" rel="noopener noreferrer">
       Ver anúncio ({l.fonte.upper()}) →
     </a>
+    {_montar_similares(r.similares)}
   </div>
 </article>
 """
+
+
+def _montar_similares(similares: list) -> str:
+    """Links dos anúncios parecidos do mesmo endereço (utils/agrupar.py)."""
+    if not similares:
+        return ""
+    itens = "".join(
+        f'<li><a href="{_esc(l.url)}" target="_blank" rel="noopener noreferrer">'
+        f'{_fmt_brl(l.preco)} · {_fmt_m2(l.area)} · cond. {_fmt_brl(l.condominio)}</a></li>'
+        for l in similares
+    )
+    plural = "anúncio parecido" if len(similares) == 1 else "anúncios parecidos"
+    return (
+        f'<details class="card-detalhes"><summary>🏢 Mais {len(similares)} {plural} no mesmo '
+        f'endereço</summary><ul class="similares">{itens}</ul></details>'
+    )
 
 
 def _montar_delta_bairro(r: "ScoreResult") -> str:
@@ -874,6 +893,14 @@ main { padding: 1.25rem 1.5rem 6rem; max-width: 1400px; margin: 0 auto; }
 .card-detalhes[open] summary::after { content: " ▴"; }
 .card-detalhes-corpo { padding-top: 0.5rem; display: flex; flex-direction: column; gap: 0.5rem; }
 
+.similares { list-style: none; margin: 0; padding: 0.5rem 0 0; display: flex; flex-direction: column;
+             gap: 0.5rem; font-size: 0.85rem; }
+.similares a { color: var(--accent); }
+.mais { grid-column: 1 / -1; display: flex; flex-direction: column; align-items: center; gap: 0.5rem;
+        padding: 0.5rem 0 1rem; color: var(--muted); font-size: 0.82rem; }
+.mais button { padding: 0.6rem 1.4rem; border: 1px solid var(--accent); border-radius: 999px;
+               background: none; color: var(--accent); font-weight: 600; font-size: 0.88rem; cursor: pointer; }
+
 .breakdown, .justificativas, .alertas { list-style: none; margin: 0; padding: 0; font-size: 0.82rem; }
 .breakdown li { display: flex; justify-content: space-between; padding: 0.1rem 0; color: var(--muted); }
 .justificativas { display: flex; flex-direction: column; gap: 0.2rem; }
@@ -944,7 +971,23 @@ var _ORDENS = {
   'precom2-asc': ['precom2', 1], 'precom2-desc': ['precom2', -1],
 };
 
+// Só os primeiros de cada aba aparecem; "Mostrar mais" libera outro tanto.
+var POR_PAGINA = 20;
+
+function mostrarMais(btn) {
+  var painel = btn.closest('.tab-panel');
+  painel.dataset.limite = (parseInt(painel.dataset.limite, 10) || POR_PAGINA) + POR_PAGINA;
+  aplicarFiltros();
+}
+
+// Mudou filtro ou ordem: volta pro topo da lista.
 function atualizar() {
+  document.querySelectorAll('.tab-panel').forEach(function(p) { p.dataset.limite = POR_PAGINA; });
+  aplicarFiltros();
+}
+
+function aplicarFiltros() {
+  if (!document.getElementById('preco-min')) return;
   var precoMin = parseFloat(document.getElementById('preco-min').value);
   var precoMax = parseFloat(document.getElementById('preco-max').value);
   var areaMin  = parseFloat(document.getElementById('area-min').value);
@@ -969,15 +1012,31 @@ function atualizar() {
       if (!isNaN(precoMax) && preco > precoMax) visivel = false;
       if (!isNaN(areaMin)  && area  < areaMin)  visivel = false;
       if (!isNaN(areaMax)  && area  > areaMax)  visivel = false;
-      card.style.display = visivel ? '' : 'none';
+      card.dataset.passa = visivel ? '1' : '';
     });
 
     cards.sort(function(a, b) {
       var va = parseFloat(a.dataset[ordem[0]]);
       var vb = parseFloat(b.dataset[ordem[0]]);
-      return (va - vb) * ordem[1];
+      return (va - vb) * ordem[1]
+        || (parseFloat(b.dataset.desconto) || 0) - (parseFloat(a.dataset.desconto) || 0);
     });
-    cards.forEach(function(card) { painel.appendChild(card); });
+
+    var limite = parseInt(painel.dataset.limite, 10) || POR_PAGINA;
+    var total = 0;
+    cards.forEach(function(card) {
+      if (card.dataset.passa) total++;
+      card.style.display = (card.dataset.passa && total <= limite) ? '' : 'none';
+      painel.appendChild(card);
+    });
+    var mais = painel.querySelector('.mais');
+    if (mais) {
+      painel.appendChild(mais);
+      mais.querySelector('.mais-txt').textContent = total
+        ? 'Mostrando ' + Math.min(limite, total) + ' de ' + total
+        : 'Nenhum imóvel com esses filtros';
+      mais.querySelector('button').style.display = total > limite ? '' : 'none';
+    }
   });
 }
 
@@ -1010,6 +1069,7 @@ function atualizarIconeTema() {
 }
 
 atualizarIconeTema();
+atualizar();
 
 // ── Controle remoto (dispara o workflow do GitHub Actions do celular) ──
 // Repositório é público — o nome não é segredo. O que protege o disparo

@@ -947,8 +947,18 @@ cronológica:
       `score_minimo` 80 (era 60). **Preço mantido em 500 mil por decisão do
       usuário.** `condominio_max` virou campo por região.
     - Pendentes: ZAP por bairro (URL funciona pra Moema e Pinheiros, 404 nas
-      tentativas pra Vila Mariana e Vila Clementino); repetidos do mesmo
-      imóvel (~15% na amostra); `aluguel_m2` de ago/2026 abaixo do pedido hoje.
+      tentativas pra Vila Mariana e Vila Clementino); `aluguel_m2` de ago/2026 abaixo do pedido hoje.
+
+31. **Lista enxuta: anúncios agrupados, 20 por vez, dado suspeito fora
+    (24/12/2026)** — com 221 aprovados em SP o usuário não dava conta.
+    - `utils/agrupar.py`: mesma rua + até 150 m + mesma área e quartos = um
+      card, com os demais em `ScoreResult.similares` (preço e link). Pode ser o
+      mesmo imóvel OU unidades iguais do prédio; por isso nada é descartado.
+      Roda dentro de `scorers/mercado.filtrar_e_ordenar`.
+    - Dashboard mostra 20 por aba + "Mostrar mais" (`aplicarFiltros`); ordem e
+      filtros valem sobre a lista toda. Empate de nota: maior desconto.
+    - `desconto_max_pct` (só SP, 0.60): 34 dos 227 aprovados eram cadastro
+      errado (7.240 m²; 269 m² com 1 quarto) e tinham nota altíssima.
 
 ## Backlog conhecido (não resolvido, com contexto)
 

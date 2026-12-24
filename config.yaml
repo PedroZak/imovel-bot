@@ -92,6 +92,9 @@ mercado:
       # 80 (era 60): com a busca por bairro, quase tudo que passa nos filtros
       # tirava mais de 60 e a nota não separava nada.
       score_minimo: 80
+      # Daí pra cima é tratado como erro de cadastro. Só em SP, onde a
+      # referência é venda real (ITBI); no interior ela é estimativa.
+      desconto_max_pct: 0.60
       cidades_excluidas:
         - "santo andre"
         - "sao bernardo"

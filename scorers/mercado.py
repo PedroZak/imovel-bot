@@ -25,6 +25,7 @@ from typing import Optional, Tuple
 from scrapers.base import Listing
 from scorers.base  import ScoreResult
 from scorers       import flip as _flip
+from utils.agrupar import agrupar_similares
 from utils.geo     import eh_caminhavel
 from utils.text    import contem_distresse
 from utils.bairro  import normalizar as _normalizar
@@ -277,6 +278,17 @@ def avaliar(listing: Listing, cfg: dict) -> ScoreResult:
 
     m = _calcular_metricas(listing, cfg, refs)
 
+    # Desconto grande demais é cadastro errado (ex. real: 7.240 m² por R$476 mil,
+    # provável 72,40), não oportunidade — e tomaria o topo da lista.
+    teto = cfg["mercado"].get("desconto_max_pct")
+    if teto and m.desconto_pct >= teto:
+        motivo = f"Dado suspeito: {m.desconto_pct:.0%} abaixo da referência do bairro"
+        return ScoreResult(
+            listing=listing, score=0, breakdown={},
+            justificativas=[f"❌ {motivo}"],
+            passou=False, motivo_reprovacao=motivo,
+        )
+
     score = 0.0
     bd:   dict      = {}
     just: list[str] = []
@@ -312,10 +324,13 @@ def filtrar_e_ordenar(listings: list[Listing], cfg: dict) -> list[ScoreResult]:
     resultados = [avaliar(l, cfg) for l in listings]
     aprovados  = sorted(
         [r for r in resultados if r.passou],
-        key=lambda r: r.score, reverse=True,
+        # Muitos empatam na nota: o maior desconto desempata.
+        key=lambda r: (r.score, r.desconto_pct), reverse=True,
     )
     logger.info(
         f"Scorer mercado: {len(listings)} avaliados → "
         f"{len(aprovados)} aprovados (score ≥ {cfg['mercado']['score_minimo']})"
     )
-    return aprovados
+    agrupados = agrupar_similares(aprovados)
+    logger.info(f"Agrupados por endereço: {len(aprovados)} anúncios → {len(agrupados)} cards")
+    return agrupados
