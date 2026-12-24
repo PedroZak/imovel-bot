@@ -27,7 +27,6 @@ from scorers.base  import ScoreResult
 from scorers       import flip as _flip
 from utils.agrupar import agrupar_similares
 from utils.geo     import eh_caminhavel
-from utils.text    import contem_distresse
 from utils.bairro  import normalizar as _normalizar
 from utils.bairro  import mesma_cidade
 from utils.bairro  import resolver_bairro as _resolver_bairro
@@ -67,25 +66,6 @@ def _filtros_hard(listing: Listing, cfg: dict, refs: dict) -> Optional[str]:
     # José dos Campos), então só entra anúncio da cidade da região.
     if not mesma_cidade(listing.cidade, mc.get("cidade")):
         return f"Outra cidade: {listing.cidade or 'não informada'}"
-
-    # Cidades excluídas — configurável por região (config.yaml). Sem
-    # isso, banir "campinas" globalmente quebraria a própria região
-    # de Campinas quando multi_regiao estiver ativo.
-    #
-    # IMPORTANTE: inclui listing.cidade explicitamente no texto de
-    # busca, não só _texto_localizacao(listing) — essa função retorna
-    # SÓ o bairro quando ele está preenchido (ver utils/bairro.py), o
-    # que fazia um anúncio com bairro="Paraíso" e cidade="Santo André"
-    # passar batido pelo filtro (bug real encontrado via o dashboard:
-    # card aprovado mostrando "Paraíso, Santo André" — a cidade nunca
-    # era checada porque o bairro sozinho não contém "santo andre").
-    texto_busca = _normalizar(
-        _texto_localizacao(listing) + " " + listing.cidade + " " + listing.url
-    )
-    cidades_excluidas = mc.get("cidades_excluidas", [])
-    for cidade in cidades_excluidas:
-        if _normalizar(cidade) in texto_busca:
-            return f"Imóvel fora da região-alvo (match: '{cidade}')"
 
     if not listing.preco:
         return "Preço não informado — impossível avaliar com segurança"
@@ -249,14 +229,6 @@ def _criterio_bonus(listing: Listing) -> Tuple[float, list[str]]:
     """G. Bônus: distresse + tempo no mercado + vaga (até 20 pts)."""
     pts  = 0.0
     just: list[str] = []
-
-    if contem_distresse(listing.descricao):
-        pts += 8
-        just.append("🚨 Sinal de distresse no anúncio (+8)")
-
-    dias = listing.dias_publicado or 0
-    if   dias > 90: pts += 7; just.append(f"⏳ {dias} dias anunciado — vendedor ansioso (+7)")
-    elif dias > 45: pts += 3; just.append(f"⏳ {dias} dias anunciado (+3)")
 
     if listing.vagas > 0:
         pts += 5

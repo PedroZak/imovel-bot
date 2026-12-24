@@ -3,43 +3,16 @@ scrapers/caixa_leilao.py
 ────────────────────────
 Scraper para leilões Caixa Econômica Federal.
 
-TIER 3 EM HOLD — este arquivo só é importado se main.py for chamado
-explicitamente com --tier 3. Não faz parte do fluxo agendado (cron).
+Uma busca por cidade de leilao.cidades. Fluxo (sem documentação pública):
+  1. GET  busca-imovel.asp                   → abre sessão
+  2. POST carregaPesquisaImoveis.asp         → só os IDs, em inputs hidden
+     hdnImov1..N (IDs separados por "_")
+  3. GET  detalhe-imovel.asp?hdnimovel=<id>  → única página com o "Valor de
+     avaliação"; por isso 1 request por imóvel, com teto em max_detalhes
 
-Busca em TODAS as cidades de leilao.cidades (config.yaml) — cada uma é
-uma rodada de busca independente (a Caixa não aceita múltiplas cidades
-numa query só). Adicionado 11/09/2026: antes só buscava a cidade fixa
-em leilao.cidade (São Paulo). Nomes de cidade são traduzidos pro código
-interno da Caixa via _CODIGO_CIDADE_SP — cidade sem código conhecido é
-pulada com um warning, não quebra a busca das outras.
-
-Reescrito em set/2026 — o portal mudou de layout por completo desde a
-versão anterior (form único → fluxo de 3 chamadas AJAX encadeadas, sem
-nenhuma documentação pública). Fluxo real, mapeado ao vivo:
-
-  1. GET  busca-imovel.asp                     → abre sessão
-  2. POST carregaPesquisaImoveis.asp            → devolve só os IDs dos
-     imóveis, paginados 10 a 10 em inputs hidden hdnImov1..N (o valor
-     de cada um é uma string de IDs separados por "_")
-  3. GET  detalhe-imovel.asp?hdnimovel=<id>     → única página que
-     ainda mostra "Valor de avaliação" — a listagem (passo 2) não
-     inclui esse dado, só o valor mínimo de venda. Por isso é 1
-     request por imóvel candidato (ver _PAUSA_ENTRE_DETALHES e
-     max_detalhes no config.yaml — em sp_capital/apartamento isso
-     já passou de 500 imóveis num teste ao vivo).
-
-IMPORTANTE — ocupação: a versão anterior deste arquivo tratava
-"Ocupado" como filtro hard (ver scorers/leilao.py). Confirmado ao
-vivo (set/2026): esse dado sumiu do site. Na página de detalhe, o
-campo aparece só como comentário morto no HTML
-(`<!--span>Situação: <strong>Ocupado</strong></span><br-->`), sempre
-comentado, em todo imóvel testado — não é condicional, é gap de
-dado do próprio template da Caixa. O PDF do edital também não lista
-ocupação por item (testado baixando um edital real de ~460 itens:
-as únicas ocorrências da palavra são cláusulas jurídicas genéricas,
-não status por imóvel). Não há mais como determinar ocupação via
-scraping público — o filtro hard foi removido do scorer, que agora
-gera um alerta obrigatório pedindo conferência manual no edital.
+A Caixa não informa ocupação (nem no site nem no edital): situacao é sempre
+"Desconhecida" e o scorer gera um alerta. O site recusa o GitHub Actions
+(HTTP 403); de IP residencial funciona.
 
 Variações de formato observadas no bloco de valores (mesmo site,
 imóveis diferentes — ver _extrair_bloco_precos):
@@ -58,7 +31,7 @@ quando não há cabeçalho nem rótulo de rodada.
 
 import re, time, logging, requests
 from typing import Optional
-from scrapers.base import LeilaoListing
+from scrapers.base import LeilaoListing, salvar_debug
 from utils.text    import brl_para_float
 from utils.bairro  import normalizar
 
@@ -98,7 +71,7 @@ def buscar(cfg: dict) -> list[LeilaoListing]:
     estados = lc.get("estados", ["SP"])
     tipo    = _TIPO_MAP.get(lc.get("tipo", "apartamento"), "2")
     max_detalhes = lc.get("max_detalhes", _MAX_DETALHES_PADRAO)
-    cidades = _resolver_codigos_cidade(lc)
+    cidades = _resolver_codigos_cidade(lc.get("cidades", []))
 
     listings = []
     for estado in estados:
@@ -107,26 +80,15 @@ def buscar(cfg: dict) -> list[LeilaoListing]:
     return listings
 
 
-def _resolver_codigos_cidade(lc: dict) -> list[str]:
-    """
-    leilao.cidades (nomes livres, compartilhado com resale.py) tem
-    prioridade; leilao.cidade (código Caixa único, formato antigo)
-    fica como fallback pra quem ainda não migrou o config.yaml.
-    """
-    nomes = lc.get("cidades")
-    if nomes:
-        codigos = []
-        for nome in nomes:
-            codigo = _CODIGO_CIDADE_SP.get(normalizar(nome))
-            if codigo:
-                codigos.append(codigo)
-            else:
-                logger.warning(f"Caixa: sem código conhecido pra cidade '{nome}' — pulando")
-        if codigos:
-            return codigos
-
-    cidade_unica = lc.get("cidade")
-    return [cidade_unica] if cidade_unica else []
+def _resolver_codigos_cidade(nomes: list[str]) -> list[str]:
+    codigos = []
+    for nome in nomes:
+        codigo = _CODIGO_CIDADE_SP.get(normalizar(nome))
+        if codigo:
+            codigos.append(codigo)
+        else:
+            logger.warning(f"Caixa: sem código conhecido pra cidade '{nome}' — pulando")
+    return codigos
 
 
 # ── Coleta por estado ─────────────────────────────────────────
@@ -192,8 +154,7 @@ def _listar_ids(s: requests.Session, estado: str, cidade: str, tipo: str) -> lis
     ids = [i for pagina in paginas for i in pagina.split("_") if i]
 
     if not ids:
-        with open("data/debug_caixa.html", "w", encoding="utf-8") as f:
-            f.write(resp.text)
+        salvar_debug(resp.text, "caixa")
         titulo = re.search(r"<title>([^<]*)", resp.text, re.I)
         logger.error(
             f"Caixa: resposta sem lista de imóveis, cidade {cidade} "

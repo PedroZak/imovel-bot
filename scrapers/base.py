@@ -1,17 +1,19 @@
-"""
-scrapers/base.py
-────────────────
-Tipos base compartilhados por todos os scrapers.
-Alterar aqui reflete automaticamente em OLX, ZAP e Caixa.
-"""
+"""Tipos e utilitários compartilhados pelos scrapers."""
 
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Optional
+
+
+def salvar_debug(texto: str, fonte: str):
+    """Guarda a última página lida em data/ (fora do git), pra quando um site mudar."""
+    Path("data").mkdir(exist_ok=True)
+    Path(f"data/debug_{fonte}.html").write_text(texto, encoding="utf-8")
 
 
 @dataclass
 class Listing:
-    """Imóvel de mercado (OLX, ZAP, VivaReal)."""
+    """Imóvel de mercado (OLX, ZAP, VivaReal, QuintoAndar)."""
     # Obrigatórios
     id:     str
     titulo: str
@@ -39,7 +41,6 @@ class Listing:
     # Extras
     descricao:      str            = ""
     fotos:          list           = field(default_factory=list)
-    dias_publicado: Optional[int]  = None
 
     # Preenchido só pra anúncio recuperado da memória (utils/memoria.py):
     # ISO UTC da última vez que um scraper realmente o viu. None = visto
@@ -78,7 +79,6 @@ class LeilaoListing:
     foto:     Optional[str]   = None
 
     # Financeiro
-    debitos_condominio:   Optional[float] = None
     possui_dividas:       Optional[bool]  = None  # débitos de IPTU/condomínio não quantificados (ex: Resale)
     possui_contencioso:   Optional[bool]  = None  # ação judicial em andamento sobre o imóvel (ex: Resale)
 

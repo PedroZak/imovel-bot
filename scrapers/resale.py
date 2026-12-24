@@ -5,9 +5,6 @@ Scraper para leilões/venda direta da Resale (resale.com.br) — outlet
 imobiliário que agrega imóveis retomados de vários bancos (Santander,
 BTG, Banco Pan, BRB, entre outros) numa API só.
 
-TIER 3 EM HOLD — só é importado se main.py for chamado explicitamente
-com --tier 3.
-
 A página é um SPA em React (create-react-app) sem nenhum dado no HTML
 — tudo vem de uma API JSON própria (AWS API Gateway) chamada pelo
 front-end: https://q3jhhgksa9.execute-api.us-east-2.amazonaws.com/prod
@@ -26,41 +23,17 @@ Dado bem mais rico que o da Caixa (JSON tipado, não HTML pra regex):
   - `possui_dividas` / `possui_contencioso` — sinais de risco que a
     Caixa nunca expôs; viram alerta no scorer quando True.
 
-LIMITAÇÕES CONHECIDAS (mapeadas ao vivo, set/2026):
-  - Não existe filtro de cidade/estado que funcione via query string
-    simples (`cidade=Piracicaba`, `estado=SP` etc. são ignorados
-    silenciosamente — testado, resultado idêntico ao sem filtro). O
-    endpoint /prod/city parece existir pra popular um combobox em
-    cascata no front, mas não aceita nenhum dos parâmetros óbvios
-    (estado, uf, sigla, parent) nem path (/city/SP) — sempre devolve
-    a lista de estados. Não vale a pena insistir nisso: o volume
-    total de imóveis (~500) é pequeno o bastante pra só paginar tudo
-    (`tipo-venda=leilao`, sem outro filtro) e filtrar cidade/tipo no
-    lado do Python.
-  - Paginação é via `page` (1-indexed), NÃO `offset` — testado ao vivo
-    em 04/09 com `offset` e parecia funcionar (a API aceitava o
-    parâmetro sem erro), mas reteste em 11/09 mostrou que `offset` é
-    ignorado (resultado idêntico pra offset=0/10/20) — o campo
-    `pagination.offset` na resposta é só o tamanho fixo de página
-    (20), não um parâmetro de entrada. `page` é o que de fato pagina
-    (confirmado: IDs diferentes por página).
-  - O parâmetro `order` (ex: `order=relevante`, usado pelo próprio
-    front do site) **quebra o backend** — a API responde HTTP 200 com
-    corpo `{"errorType": "Runtime.ExitError", ...}` em vez do
-    `{"data": ..., "pagination": ...}` esperado sempre que `order` é
-    passado, com qualquer valor testado. É bug deles, não nosso — por
-    isso o scraper simplesmente nunca manda esse parâmetro.
-  - A API tem um WAF sensível a rajada de requests: em teste manual,
-    5 chamadas em poucos segundos (algumas com parâmetros idênticos a
-    uma chamada que tinha acabado de funcionar) já tomaram 403, e o
-    bloqueio durou mais de 30s. Por isso o pacing aqui é bem mais
-    conservador que o da Caixa (2s entre páginas) e tem retry com
-    backoff longo em vez de desistir no primeiro 403.
+Limitações da API (medidas ao vivo, set/2026):
+  - Filtro de cidade/estado é ignorado: pagina tudo (~500 imóveis) e filtra aqui.
+  - Paginação é por `page`; `offset` é ignorado.
+  - `order` quebra o backend (HTTP 200 com corpo de erro): nunca mandar.
+  - Rajada de chamadas toma 403 por mais de 30s: por isso a pausa e o retry.
 """
 
-import re, time, logging, requests
+import time, logging, requests
 from typing import Optional
 from scrapers.base import LeilaoListing
+from utils.bairro  import normalizar
 
 logger    = logging.getLogger(__name__)
 SITE_URL  = "https://resale.com.br"
@@ -82,7 +55,7 @@ _TAGS_IGNORAR = {"novidade", "locado", "desocupado"}
 
 def buscar(cfg: dict) -> list[LeilaoListing]:
     lc = cfg.get("leilao", {})
-    cidades_alvo = {_normalizar(c) for c in lc.get("cidades", [])}
+    cidades_alvo = {normalizar(c) for c in lc.get("cidades", [])}
     tipo_alvo    = lc.get("tipo", "apartamento")
     max_paginas  = lc.get("resale_max_paginas", _MAX_PAGINAS_PADRAO)
 
@@ -99,9 +72,9 @@ def buscar(cfg: dict) -> list[LeilaoListing]:
 
         for item in itens:
             cidade = (item.get("endereco") or {}).get("cidade", "")
-            if cidades_alvo and _normalizar(cidade) not in cidades_alvo:
+            if cidades_alvo and normalizar(cidade) not in cidades_alvo:
                 continue
-            if tipo_alvo and _normalizar(item.get("tipo_imovel", "")) != _normalizar(tipo_alvo):
+            if tipo_alvo and normalizar(item.get("tipo_imovel", "")) != normalizar(tipo_alvo):
                 continue
             listing = _mapear(item)
             if listing:
@@ -234,11 +207,3 @@ def _sim_nao_para_bool(valor) -> Optional[bool]:
         return None
     return str(valor).strip().lower() == "sim"
 
-
-def _normalizar(texto: str) -> str:
-    texto = texto.strip().lower()
-    for de, para in (("á", "a"), ("à", "a"), ("â", "a"), ("ã", "a"),
-                      ("é", "e"), ("ê", "e"), ("í", "i"),
-                      ("ó", "o"), ("ô", "o"), ("õ", "o"), ("ú", "u"), ("ç", "c")):
-        texto = texto.replace(de, para)
-    return re.sub(r"\s+", " ", texto)

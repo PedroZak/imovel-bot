@@ -61,22 +61,6 @@ def extrair_quartos(texto: str) -> Optional[int]:
     return int(m.group(1)) if m else None
 
 
-def extrair_vagas(texto: str) -> int:
-    """'2 vagas' → 2"""
-    m = re.search(r"(\d+)\s*vaga", str(texto).lower())
-    return int(m.group(1)) if m else 0
-
-
-def contem_distresse(texto: str) -> bool:
-    """Detecta palavras que sinalizam vendedor motivado."""
-    palavras = [
-        "urgente", "mudança", "abaixo da avaliação",
-        "oportunidade", "torro", "preciso vender",
-    ]
-    t = texto.lower()
-    return any(p in t for p in palavras)
-
-
 def sanitizar_placeholder(valor: Optional[float]) -> Optional[float]:
     """
     OLX/ZAP mostram 'R$ 1' quando o anunciante não preenche condomínio
@@ -89,3 +73,17 @@ def sanitizar_placeholder(valor: Optional[float]) -> Optional[float]:
     if valor is not None and valor <= 1:
         return None
     return valor
+
+
+def para_float(v) -> Optional[float]:
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def para_int(v) -> Optional[int]:
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return None

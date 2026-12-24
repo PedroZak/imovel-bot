@@ -1,14 +1,12 @@
 # ── Segredos — nunca commitar ────────────────────────────────
-config.local.yaml
 .env
 
-# ── Banco de dados local (dedup + geo_cache) ─────────────────
+# ── Banco de dados local ─────────────────────────────────────
 data/vistos.db
 
 # ── Debug / scraping (podem conter dados sensíveis ou pesar MB) ─
 *.html
 data/debug_*.html
-data/playwright_storage_state.json
 
 # ── Python ────────────────────────────────────────────────────
 __pycache__/

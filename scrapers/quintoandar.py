@@ -1,27 +1,9 @@
 """
 scrapers/quintoandar.py
 ─────────────────────────
-Scraper para QuintoAndar via API interna (house-listing-search).
-
-Achada por engenharia reversa: QuintoAndar é um SPA React (Next.js)
-que não embute nenhum anúncio no HTML inicial — tudo carrega depois,
-via chamada de API do navegador (mesmo motivo do OLX antes do fix de
-RSC, mas aqui não tem __NEXT_DATA__/RSC nenhum pra aproveitar, é 100%
-client-side). Usuário capturou um HAR real do navegador (15-16/09/2026)
-e a chamada que traz os dados completos é:
-
-    POST https://apigw.prod.quintoandar.com.br/house-listing-search/v3/search/list
-
-Sem autenticação, sem cookie, sem chave de API — só precisa de headers
-de navegador comuns (origin/referer/user-agent). Testado ao vivo direto
-via curl_cffi antes de escrever este arquivo, nas 3 regiões do bot.
-
-Lançamentos (empreendimentos ainda em construção) aparecem misturados
-com anúncios normais quando a busca cobre a cidade inteira — preço/
-área/quartos desses vêm como faixa do EMPREENDIMENTO inteiro (campo
-`isPrimaryMarket`), não de uma unidade real específica. Descartados
-aqui, mesma filosofia dos filtros hard do scorer: não avalia dado que
-não é confiável.
+QuintoAndar pela API interna que o próprio site usa (sem login nem chave;
+achada numa captura HAR do navegador). Lançamentos (`isPrimaryMarket`) são
+descartados: preço e área vêm como faixa do empreendimento, não da unidade.
 """
 
 import logging
@@ -32,7 +14,7 @@ from typing import Optional
 import requests
 
 from scrapers.base import Listing
-from utils.bairro import normalizar
+from utils.bairro import mesma_cidade
 
 logger = logging.getLogger(__name__)
 
@@ -63,32 +45,20 @@ FIELDS = [
 
 def buscar(cfg: dict) -> list[Listing]:
     """
-    Busca a região configurada em cfg['mercado']['quintoandar'] (ver
-    config.yaml). Região sem slug/coordenada é pulada (log debug).
-
-    `areas`: caixas só em volta dos bairros-alvo — o bairro é filtrado ANTES
-    da leitura. Sem isso (lendo o começo da cidade inteira) o bot via 120 de
-    ~80 mil anúncios de SP. O campo `neighborhoods` da API é ignorado por ela
-    (testado em 24/12/2026), por isso o recorte é geográfico; sobra de bairro
-    vizinho dentro da caixa cai no filtro de bairro do scorer. Sem `areas`,
-    usa o `viewport` da cidade.
-
-    `cidade` (opcional): descarta anúncio de outra cidade. Necessário em
-    Piracicaba, onde a API só responde a uma área larga que inclui Americana.
+    Lê por inteiro cada caixa de `quintoandar.areas` (config.yaml), em volta
+    dos bairros-alvo. O recorte é geográfico porque a API ignora filtro de
+    bairro; o que sobra de bairro ou cidade vizinha é descartado depois.
     """
     qa = cfg.get("mercado", {}).get("quintoandar")
-    if not qa or not qa.get("slug") or not qa.get("coordenada"):
-        logger.debug("QuintoAndar: região sem slug/coordenada configurados, pulando")
+    if not qa:
         return []
 
-    areas = list((qa.get("areas") or {}).values()) or [qa.get("viewport")]
-    so_cidade = normalizar(qa.get("cidade") or "")
+    cidade = cfg["mercado"].get("cidade")
     encontrados: dict[str, Listing] = {}   # por id: as caixas se sobrepõem
-    for area in filter(None, areas):
+    for area in qa["areas"].values():
         for listing in _buscar_area(cfg, qa, area):
-            if so_cidade and normalizar(listing.cidade) != so_cidade:
-                continue
-            encontrados[listing.id] = listing
+            if mesma_cidade(listing.cidade, cidade):
+                encontrados[listing.id] = listing
     return list(encontrados.values())
 
 

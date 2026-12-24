@@ -1,37 +1,13 @@
 """
 scorers/leilao.py
 ─────────────────
-Scorer de leilões (Tier 3 — ON HOLD). Score 0–100. Fonte-agnóstico —
-roda em cima de qualquer LeilaoListing, venha da Caixa
-(scrapers/caixa_leilao.py) ou da Resale (scrapers/resale.py).
+Nota 0–100 dos leilões (Caixa e Resale).
 
-Situação de ocupação (Ocupado/Desocupado) só é filtro hard quando a
-fonte de fato informa isso. A Caixa parou de publicar esse dado
-(confirmado ao vivo em set/2026 — ver docstring de
-scrapers/caixa_leilao.py) e sempre retorna situacao="Desconhecida";
-pra esses casos o risco vira alerta obrigatório em vez de filtro (quem
-recebe a notificação PRECISA abrir o edital antes de dar lance). Já a
-Resale expõe ocupação real via tags do próprio anúncio — quando
-situacao é "Ocupado"/"Desocupado" (não "Desconhecida"), volta a valer
-como catraca eliminatória, igual o design original antes da Caixa
-perder esse dado.
+Elimina: ocupado, ação judicial, acima de preco_max, desconto abaixo do
+mínimo. Ocupação só filtra quando a fonte informa; se vier "Desconhecida"
+(sempre, na Caixa) vira alerta. Não há área mínima, por decisão do usuário.
 
-Revisão de filtros (12/09/2026, pedido do usuário):
-  - `possui_contencioso` (só Resale informa) virou filtro hard — antes
-    só gerava alerta, mas ação judicial em andamento é exatamente o
-    tipo de risco jurídico que o Tier 3 existe pra evitar, mesmo tipo
-    de raciocínio do filtro de ocupação.
-  - `preco_max` — sem teto, um imóvel de R$2M com bom desconto passava
-    mesmo fora do orçamento do usuário (~R$500k, ver CLAUDE.md).
-  - `area_min` foi cogitado (mercado tem, leilão não) mas descartado —
-    usuário decidiu manter qualquer metragem em leilão (13/09/2026). O
-    critério de pontuação `_criterio_metragem` (não elimina, só pontua
-    menos) continua sendo suficiente pra isso.
-
-Critérios:
-  A. Desconto vs avaliação   → até 70 pts  (critério quase único)
-  B. Modalidade              → até 20 pts
-  C. Metragem                → até 10 pts
+Pontos: desconto 70, modalidade 20, metragem 10.
 """
 
 from __future__ import annotations
@@ -138,21 +114,11 @@ def _gerar_alertas(listing: LeilaoListing) -> list[str]:
     if listing.modalidade == "1º Leilão":
         alertas.append("ℹ️ 1º Leilão — lance mínimo = valor de avaliação")
 
-    if listing.debitos_condominio and listing.debitos_condominio > 0:
-        alertas.append(
-            f"⚠️ Débito de condomínio: R${listing.debitos_condominio:,.0f} "
-            "(pode ser herdado pelo arrematante — verificar edital)"
-        )
-
     if listing.possui_dividas:
         alertas.append(
             "⚠️ Possui dívidas (IPTU/condomínio) — verificar valor e "
             "responsabilidade antes de dar lance"
         )
-
-    # possui_contencioso NÃO é mais alerta — virou filtro hard em
-    # _filtros_hard (ver docstring do módulo), então quem chega até
-    # aqui já passou por essa checagem.
 
     return alertas
 

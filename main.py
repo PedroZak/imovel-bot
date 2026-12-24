@@ -1,21 +1,15 @@
 """
-main.py
-───────
-Orquestrador principal do imovel-bot. Dashboard-only — sem Telegram
-(removido por pedido do usuário): cada rodada só coleta, pontua e
-atualiza data/dashboard.html, nunca envia nada por conta própria.
+Coleta anúncios, dá nota e gera data/dashboard.html.
 
-Uso:
-  python main.py                → roda Tier 1 (mercado) — padrão
-  python main.py --tier 1       → idem, explícito
-  python main.py --tier 3       → Tier 3 (leilão)
+  python main.py            → mercado (São Paulo, Campinas e Piracicaba)
+  python main.py --tier 3   → leilão (Caixa e Resale)
 """
 
-import argparse, copy, logging, os, re, yaml
+import argparse, logging, os, re, yaml
 
-from scrapers  import olx, zap, quintoandar
+from scrapers  import caixa_leilao, olx, quintoandar, resale, zap
 from scrapers.base import Listing, LeilaoListing
-from scorers   import mercado as scorer_mercado
+from scorers   import leilao as scorer_leilao, mercado as scorer_mercado
 from notifier  import dashboard
 from utils     import historico, memoria
 from utils.bairro import mesma_cidade, normalizar
@@ -39,10 +33,8 @@ def carregar_config(path: str = "config.yaml") -> dict:
 
 def _mesclar_calibragem(cfg: dict, path: str = REFERENCIAS_CALIBRADAS_PATH) -> dict:
     """
-    Se calibragem/calibrar.py já rodou e gerou referencias_calibradas.yaml,
-    sobrescreve compra_m2 dos bairros correspondentes. config.yaml nunca é
-    editado por esse processo — ele continua sendo a fonte curada à mão,
-    com todos os comentários intactos. Isso só é uma camada por cima.
+    Usa o compra_m2 de calibragem/calibrar.py no lugar do valor manual. O
+    config.yaml nunca é editado por código.
     """
     if not os.path.exists(path):
         return cfg
@@ -64,15 +56,6 @@ def _mesclar_calibragem(cfg: dict, path: str = REFERENCIAS_CALIBRADAS_PATH) -> d
             if bairro in alvo and dados.get("compra_m2"):
                 alvo[bairro]["compra_m2"] = dados["compra_m2"]
                 aplicados += 1
-
-    # Se multi_regiao estiver desligado, aplica também no bloco top-level
-    # (usa sp_capital como referência, já que é o cenário padrão single-região)
-    top_refs = cfg.get("bairros_referencia", {})
-    sp_calibrado = regions_calibradas.get("sp_capital", {})
-    for bairro, dados in sp_calibrado.items():
-        if bairro in top_refs and dados.get("compra_m2"):
-            top_refs[bairro]["compra_m2"] = dados["compra_m2"]
-            aplicados += 1
 
     if aplicados:
         logger.info(f"Calibragem aplicada: {aplicados} referência(s) de compra_m2 atualizadas "
@@ -107,15 +90,13 @@ def _resumir_erro(msg: str) -> str:
     return base + (f" na pág. {pag.group(1)}" if pag else "")
 
 
-def _coletar_fonte(nome: str, fn, rotulo: str = "", *args, **kwargs) -> tuple:
+def _coletar_fonte(nome: str, fn, *args, **kwargs) -> tuple:
     """
     Roda um scraper e devolve (listings, erro). `erro` é um texto curto se o
     scraper registrou ERROR ou levantou exceção, senão None.
 
-    Os scrapers engolem falha HTTP (log + break) e devolvem a lista parcial,
-    então o retorno sozinho não revela bloqueio — por isso o handler no
-    logger "scrapers", que recebe os logs de todos os scrapers.* durante a
-    chamada. Alimenta o painel de saúde do dashboard.
+    Em falha HTTP os scrapers logam ERROR e devolvem a lista parcial; o
+    retorno sozinho não revela bloqueio, por isso a captura do log.
     """
     captura = _CapturaErros()
     log_scrapers = logging.getLogger("scrapers")
@@ -124,7 +105,7 @@ def _coletar_fonte(nome: str, fn, rotulo: str = "", *args, **kwargs) -> tuple:
     try:
         novos = fn(*args, **kwargs)
     except Exception as e:
-        logger.error(f"{nome} falhou{f' [{rotulo}]' if rotulo else ''}: {e}")
+        logger.error(f"{nome} falhou: {e}")
         erro = f"erro de coleta ({type(e).__name__})"
     finally:
         log_scrapers.removeHandler(captura)
@@ -133,182 +114,101 @@ def _coletar_fonte(nome: str, fn, rotulo: str = "", *args, **kwargs) -> tuple:
     return novos, erro
 
 
-# ── Tier 1 — Mercado ─────────────────────────────────────────
+# ── Mercado (tier 1) ──────────────────────────────────────────
 
 def rodar_tier1(cfg: dict):
-    logger.info("═══ TIER 1 — Mercado ═══")
-    mc = cfg.get("mercado", {})
-    resultados_por_regiao: dict = {}
+    resultados: dict = {}
     saude: list = []
+    for info in cfg["mercado"]["regions"].values():
+        nome = info["display_name"]
+        logger.info(f"--- {nome} ---")
+        resultados[nome], saude_regiao = _coletar_e_pontuar(config_da_regiao(cfg, info), nome)
+        saude.extend(saude_regiao)
+    _publicar(resultados_mercado=resultados, saude_mercado=saude)
 
-    if mc.get("multi_regiao") and mc.get("regions"):
-        total = 0
-        for chave, info in mc["regions"].items():
-            nome = info.get("display_name", chave)
-            logger.info(f"--- Região: {nome} ---")
-            cfg_regiao = _construir_config_regiao(cfg, info)
-            aprovados, saude_regiao = _coletar_e_pontuar(cfg_regiao, label=nome)
-            total += len(aprovados)
-            resultados_por_regiao[nome] = aprovados
-            saude.extend(saude_regiao)
-        logger.info(f"Tier 1 total (todas as regiões): {total} aprovados")
-    else:
-        nome = cfg.get("mercado", {}).get("cidade", "Resultados")
-        resultados_por_regiao[nome], saude = _coletar_e_pontuar(cfg)
 
-    # Dashboard local (uma aba por cidade, cards por aprovado) — nunca
-    # pode derrubar a rodada de produção; falha aqui é só um warning,
-    # não interrompe nada.
+def config_da_regiao(cfg: dict, info: dict) -> dict:
+    """O que a região define vale sobre os padrões de `mercado`."""
+    return {
+        **cfg,
+        "mercado": {**cfg["mercado"], **info},
+        "bairros_referencia": info["bairros_referencia"],
+    }
+
+
+def _publicar(**kwargs):
+    """Falha no dashboard não pode derrubar a rodada."""
     try:
-        caminho = dashboard.salvar_e_abrir(
-            resultados_mercado=resultados_por_regiao, saude_mercado=saude,
-        )
-        logger.info(f"📊 Dashboard: {caminho}")
+        logger.info(f"📊 Dashboard: {dashboard.salvar_e_abrir(**kwargs)}")
     except Exception as e:
         logger.warning(f"Falha ao gerar dashboard (não crítico): {e}")
 
 
-def _construir_config_regiao(cfg: dict, info: dict) -> dict:
-    """
-    Cria uma cópia do config com os parâmetros da região sobrepostos.
-    Mantém tudo mais (geo, db_path) intacto.
-    """
-    cfg_regiao = copy.deepcopy(cfg)
-    mc = cfg_regiao.setdefault("mercado", {})
-
-    for campo in ("cidade", "preco_max", "preco_min", "condominio_max", "desconto_max_pct", "score_minimo", "slug_olx", "slug_zap", "quintoandar"):
-        if info.get(campo) is not None:
-            mc[campo] = info[campo]
-
-    mc["cidades_excluidas"] = info.get("cidades_excluidas", [])
-    cfg_regiao["bairros_referencia"] = info.get("bairros_referencia", {})
-    return cfg_regiao
-
-
-def _viva_real_aplicavel(cfg: dict) -> bool:
-    """
-    scrapers/zap.py busca VivaReal numa URL fixa de São Paulo capital
-    (SEARCH_URL["VIVA_REAL"]) — ao contrário do ZAP, não aceita slug
-    por região. Chamar em Campinas/Piracicaba traria resultados de SP
-    capital contaminando a região errada. Só ativa quando a região
-    atual é SP capital (slug_zap == "sp+sao-paulo") ou quando
-    multi_regiao está desligado (o bloco 'mercado' top-level deste
-    config é, por convenção, também SP capital).
-    """
-    slug_zap = cfg.get("mercado", {}).get("slug_zap")
-    return slug_zap in (None, "sp+sao-paulo")
-
-
-def _coletar_e_pontuar(cfg: dict, label: str = "") -> tuple:
-    """
-    Coleta OLX+ZAP+QuintoAndar(+VivaReal), junta com a memória das últimas
-    rodadas (utils/memoria.py), pontua e retorna (aprovados, saude) — `saude`
-    é a lista por fonte que alimenta o painel de saúde do dashboard.
-    """
-    db     = cfg["db_path"]
-    escopo = label or cfg.get("mercado", {}).get("cidade", "Resultados")
+def _coletar_e_pontuar(cfg: dict, regiao: str) -> tuple:
+    """Devolve (aprovados, saude); `saude` alimenta o painel "Fontes"."""
+    db   = cfg["db_path"]
+    refs = cfg["bairros_referencia"]
 
     fontes = [
         ("OLX",         "olx",         olx.buscar,         {"cfg": cfg}),
         ("ZAP",         "zap",         zap.buscar,         {"cfg": cfg, "portal": "ZAP"}),
         ("QuintoAndar", "quintoandar", quintoandar.buscar, {"cfg": cfg}),
     ]
-    if _viva_real_aplicavel(cfg):
+    if cfg["mercado"].get("vivareal"):
         fontes.append(("VivaReal", "vivareal", zap.buscar, {"cfg": cfg, "portal": "VIVA_REAL"}))
 
     listings, saude = [], []
     for nome, chave, fn, kwargs in fontes:
-        novos, erro = _coletar_fonte(nome, fn, label, **kwargs)
+        novos, erro = _coletar_fonte(nome, fn, **kwargs)
         listings.extend(novos)
-        logger.info(f"{nome}{f' [{label}]' if label else ''}: {len(novos)} listings coletados")
-        saude.append({"escopo": escopo, "fonte": nome, "chave": chave,
+        logger.info(f"{nome} [{regiao}]: {len(novos)} anúncios coletados")
+        saude.append({"escopo": regiao, "fonte": nome, "chave": chave,
                       "coletados": len(novos), "erro": erro, "recuperados": 0})
 
     # Antes do histórico: anúncio de outra cidade contaminaria a mediana.
-    cidade = cfg["mercado"].get("cidade")
-    listings = [l for l in listings if mesma_cidade(l.cidade, cidade)]
+    listings = [l for l in listings if mesma_cidade(l.cidade, cfg["mercado"]["cidade"])]
 
-    # Grava TODO listing coletado (não só os aprovados) no histórico de
-    # preços — é a base da mediana móvel usada por calibragem/calibrar.py
-    # para Campinas/Piracicaba. Gravar só os aprovados enviesaria a
-    # mediana para baixo.
+    # O histórico recebe todos, não só os aprovados (enviesaria a mediana pra
+    # baixo), e só os desta rodada, por isso vem antes da memória.
     try:
-        historico.registrar_listings(
-            db, listings, cfg.get("bairros_referencia", {}), regiao=label or None,
-        )
+        historico.registrar_listings(db, listings, refs, regiao=regiao)
     except Exception as e:
         logger.warning(f"Falha ao gravar histórico de preços (não crítico): {e}")
 
-    # Memória: anúncios vistos nos últimos 7 dias que não vieram agora
-    # (ordem embaralhada do ZAP, 403 da OLX...) voltam à lista, marcados.
-    # Depois do histórico de propósito: ele só deve ver anúncios frescos.
-    listings, recuperados = memoria.mesclar(
-        db, escopo, listings, Listing, refs=cfg.get("bairros_referencia", {}),
-    )
-    for item in saude:
-        item["recuperados"] = recuperados.get(item["chave"], 0)
+    listings = _somar_memoria(db, regiao, listings, Listing, saude, refs)
     listings = quintoandar.remover_indisponiveis(listings)
 
     aprovados = scorer_mercado.filtrar_e_ordenar(listings, cfg)
-    logger.info(f"⭐ {len(aprovados)} aprovados" + (f" [{label}]" if label else ""))
+    logger.info(f"⭐ {len(aprovados)} imóveis [{regiao}]")
     return aprovados, saude
 
 
-# ── Tier 3 — Leilão ─────────────────────────────────────────────
+def _somar_memoria(db, escopo, listings, classe, saude, refs=None) -> list:
+    """Acrescenta os anúncios vistos nos últimos dias que não vieram agora."""
+    listings, recuperados = memoria.mesclar(db, escopo, listings, classe, refs=refs)
+    for item in saude:
+        item["recuperados"] = recuperados.get(item["chave"], 0)
+    return listings
+
+
+# ── Leilão (tier 3) ───────────────────────────────────────────
 
 def rodar_tier3(cfg: dict):
-    """Usa só requests (scrapers/caixa_leilao.py, scrapers/resale.py) — não precisa de playwright."""
-    logger.info("═══ TIER 3 — Leilão ═══")
-    try:
-        from scrapers import caixa_leilao, resale
-        from scorers  import leilao as scorer_leilao
-    except ImportError as e:
-        logger.error(f"Tier 3 indisponível — dependência faltando: {e}")
-        return
-
-    db = cfg["db_path"]
-    fontes = [("Caixa", "caixa_leilao", caixa_leilao.buscar), ("Resale", "resale", resale.buscar)]
-
     listings, saude = [], []
-    for nome, chave, fn in fontes:
-        novos, erro = _coletar_fonte(nome, fn, "", cfg)
+    for nome, chave, fn in (("Caixa",  "caixa_leilao", caixa_leilao.buscar),
+                            ("Resale", "resale",       resale.buscar)):
+        novos, erro = _coletar_fonte(nome, fn, cfg)
         listings.extend(novos)
         logger.info(f"{nome}: {len(novos)} leilões coletados")
         saude.append({"escopo": "Leilão", "fonte": nome, "chave": chave,
                       "coletados": len(novos), "erro": erro, "recuperados": 0})
 
-    # Memória (ver utils/memoria.py): leilão que sumiu da coleta mas foi
-    # visto nos últimos 7 dias volta marcado — o card mostra "visto há N
-    # dias", então um leilão já encerrado não passa por ativo.
-    listings, recuperados = memoria.mesclar(db, "leilao", listings, LeilaoListing)
-    for item in saude:
-        item["recuperados"] = recuperados.get(item["chave"], 0)
-
-    if not listings:
-        # Antes isso saía sem atualizar o dashboard; agora segue, pra o painel
-        # de saúde mostrar POR QUE veio vazio (ex: Resale bloqueada).
-        logger.warning("Tier 3: nenhum leilão coletado de nenhuma fonte")
-
+    listings  = _somar_memoria(cfg["db_path"], "leilao", listings, LeilaoListing, saude)
     aprovados = scorer_leilao.filtrar_e_ordenar(listings, cfg)
-    logger.info(f"⭐ {len(aprovados)} aprovados")
-
-    # Dashboard local (uma aba por cidade, igual ao Mercado; a fonte —
-    # Caixa/Resale — aparece no próprio card). Mesma lógica de segurança
-    # do Tier 1: nunca pode derrubar a rodada por causa disso. Ver
-    # notifier/dashboard.py — Tier 1 e Tier 3 rodam em invocações
-    # separadas de main.py, então cada um só atualiza a própria seção
-    # (mercado/leilão) do dashboard, sem apagar a outra.
-    resultados_por_cidade = _agrupar_leilao_por_cidade(
-        aprovados, cfg.get("leilao", {}).get("cidades", []),
+    _publicar(
+        resultados_leilao=_agrupar_leilao_por_cidade(aprovados, cfg["leilao"]["cidades"]),
+        saude_leilao=saude,
     )
-
-    try:
-        caminho = dashboard.salvar_e_abrir(
-            resultados_leilao=resultados_por_cidade, saude_leilao=saude,
-        )
-        logger.info(f"📊 Dashboard: {caminho}")
-    except Exception as e:
-        logger.warning(f"Falha ao gerar dashboard (não crítico): {e}")
 
 
 def _agrupar_leilao_por_cidade(aprovados: list, cidades_cfg: list) -> dict:
@@ -334,7 +234,7 @@ def _agrupar_leilao_por_cidade(aprovados: list, cidades_cfg: list) -> dict:
 def main():
     parser = argparse.ArgumentParser(description="imovel-bot")
     parser.add_argument("--tier", type=int, choices=[1, 3], default=1,
-                         help="Tier a rodar. Padrão: 1 (mercado).")
+                        help="1 = mercado (padrão), 3 = leilão")
     args = parser.parse_args()
 
     cfg = carregar_config()
@@ -343,10 +243,8 @@ def main():
 
     if args.tier == 1:
         rodar_tier1(cfg)
-    elif args.tier == 3:
+    else:
         rodar_tier3(cfg)
-
-    logger.info("✅ imovel-bot concluído")
 
 
 if __name__ == "__main__":

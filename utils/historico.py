@@ -42,36 +42,14 @@ def inicializar(db_path: str):
             area        REAL NOT NULL,
             preco_m2    REAL NOT NULL,
             coletado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            listing_id  TEXT
+            listing_id  TEXT NOT NULL,
+            UNIQUE (fonte, listing_id)
         );
         CREATE INDEX IF NOT EXISTS idx_precos_bairro
             ON precos_historico(bairro, coletado_em);
     """)
-    _migrar_listing_id(conn)
     conn.commit()
     conn.close()
-
-
-def _migrar_listing_id(conn):
-    """
-    Bancos criados antes de 18/09/2026 não têm listing_id — e gravavam o
-    MESMO anúncio de novo a cada rodada, inflando a contagem de amostras
-    e enviesando a mediana. Adiciona a coluna e descarta as linhas
-    antigas (sem id não dá pra deduplicar; são dado enviesado, e o
-    histórico se reconstrói sozinho nas próximas rodadas).
-    """
-    colunas = {r[1] for r in conn.execute("PRAGMA table_info(precos_historico)")}
-    if "listing_id" not in colunas:
-        conn.execute("ALTER TABLE precos_historico ADD COLUMN listing_id TEXT")
-    removidas = conn.execute(
-        "DELETE FROM precos_historico WHERE listing_id IS NULL"
-    ).rowcount
-    if removidas:
-        logger.info(f"Histórico: {removidas} linha(s) antigas sem listing_id descartadas")
-    conn.execute(
-        "CREATE UNIQUE INDEX IF NOT EXISTS idx_precos_unico "
-        "ON precos_historico(fonte, listing_id)"
-    )
 
 
 def registrar_listings(

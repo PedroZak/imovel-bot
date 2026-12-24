@@ -58,14 +58,6 @@ def inicializar(db_path: str):
         CREATE INDEX IF NOT EXISTS idx_memoria_escopo
             ON anuncios_memoria(escopo, ultimo_visto);
     """)
-    # Até 24/12/2026 os classificados do QuintoAndar (ids 1xxxxxxxx) eram
-    # gravados com o endereço errado. Pode sair depois de 7 dias.
-    conn.execute(
-        """UPDATE anuncios_memoria
-              SET payload = REPLACE(payload, 'quintoandar.com.br/imovel/1',
-                                             'quintoandar.com.br/classificado/1')
-            WHERE fonte = 'quintoandar' AND listing_id LIKE '1________'"""
-    )
     conn.commit()
     conn.close()
 
