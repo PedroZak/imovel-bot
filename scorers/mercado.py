@@ -29,6 +29,7 @@ from utils.agrupar import agrupar_similares
 from utils.geo     import eh_caminhavel
 from utils.text    import contem_distresse
 from utils.bairro  import normalizar as _normalizar
+from utils.bairro  import mesma_cidade
 from utils.bairro  import resolver_bairro as _resolver_bairro
 from utils.bairro  import texto_localizacao as _texto_localizacao
 
@@ -61,6 +62,11 @@ def _filtros_hard(listing: Listing, cfg: dict, refs: dict) -> Optional[str]:
     Qualquer reprovação aqui encerra o scoring com score=0.
     """
     mc = cfg["mercado"]
+
+    # Bairros se repetem entre cidades ("Jardim Paulista" existe também em São
+    # José dos Campos), então só entra anúncio da cidade da região.
+    if not mesma_cidade(listing.cidade, mc.get("cidade")):
+        return f"Outra cidade: {listing.cidade or 'não informada'}"
 
     # Cidades excluídas — configurável por região (config.yaml). Sem
     # isso, banir "campinas" globalmente quebraria a própria região

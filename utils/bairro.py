@@ -49,6 +49,11 @@ def normalizar(txt: str) -> str:
                        .lower().strip())
 
 
+def mesma_cidade(cidade: str, alvo: str) -> bool:
+    """`alvo` vazio = sem restrição de cidade."""
+    return not alvo or normalizar(cidade) == normalizar(alvo)
+
+
 def slugificar(txt: str) -> str:
     """'Jardim Paulista' → 'jardim-paulista'. Usado para montar URLs (ex: Atlas)."""
     return normalizar(txt).replace(" ", "-")

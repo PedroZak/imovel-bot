@@ -971,6 +971,15 @@ cronológica:
       (id do mesmo imóvel entre anunciantes), número do prédio e `sourceLink`:
       útil pra agrupar melhor.
 
+33. **Só entra anúncio da cidade da aba (24/12/2026)** — apareceu em SP um
+    "Jardim Paulista" de São José dos Campos (OLX). Era lista de cidades
+    barradas; agora cada região tem `cidade` e `mesma_cidade()` aceita só ela,
+    no scorer (`_filtros_hard`) e em `main.py` antes do histórico de preços.
+    - ZAP preenchia "São Paulo"/"SP" (o ESTADO) quando faltava a cidade: 145 de
+      435 anúncios de Piracicaba. Agora usa a cidade da busca, que é por cidade.
+    - Pendente: a OLX passou a devolver o estado inteiro (Praia Grande, Taubaté)
+      nos slugs de SP e Campinas; sobram poucos da cidade certa.
+
 ## Backlog conhecido (não resolvido, com contexto)
 
 - **Campinas/Piracicaba com calibragem fraca** — sem fonte tipo Atlas

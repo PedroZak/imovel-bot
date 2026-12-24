@@ -18,7 +18,7 @@ from scrapers.base import Listing, LeilaoListing
 from scorers   import mercado as scorer_mercado
 from notifier  import dashboard
 from utils     import historico, memoria
-from utils.bairro import normalizar
+from utils.bairro import mesma_cidade, normalizar
 
 logging.basicConfig(
     level=logging.INFO,
@@ -176,7 +176,7 @@ def _construir_config_regiao(cfg: dict, info: dict) -> dict:
     cfg_regiao = copy.deepcopy(cfg)
     mc = cfg_regiao.setdefault("mercado", {})
 
-    for campo in ("preco_max", "preco_min", "condominio_max", "desconto_max_pct", "score_minimo", "slug_olx", "slug_zap", "quintoandar"):
+    for campo in ("cidade", "preco_max", "preco_min", "condominio_max", "desconto_max_pct", "score_minimo", "slug_olx", "slug_zap", "quintoandar"):
         if info.get(campo) is not None:
             mc[campo] = info[campo]
 
@@ -223,6 +223,10 @@ def _coletar_e_pontuar(cfg: dict, label: str = "") -> tuple:
         logger.info(f"{nome}{f' [{label}]' if label else ''}: {len(novos)} listings coletados")
         saude.append({"escopo": escopo, "fonte": nome, "chave": chave,
                       "coletados": len(novos), "erro": erro, "recuperados": 0})
+
+    # Antes do histórico: anúncio de outra cidade contaminaria a mediana.
+    cidade = cfg["mercado"].get("cidade")
+    listings = [l for l in listings if mesma_cidade(l.cidade, cidade)]
 
     # Grava TODO listing coletado (não só os aprovados) no histórico de
     # preços — é a base da mediana móvel usada por calibragem/calibrar.py

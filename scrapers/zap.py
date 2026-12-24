@@ -71,6 +71,9 @@ def buscar(cfg: dict, portal: Portal = "ZAP") -> list[Listing]:
         novos = _extrair_todos_listings(resp.text, portal)
         if not novos:
             break
+        # Parte dos anúncios vem sem cidade; a busca já é de uma cidade só.
+        for listing in novos:
+            listing.cidade = listing.cidade or cfg["mercado"].get("cidade", "")
 
         listings.extend(novos)
         logger.info(f"{portal} p.{pagina}: {len(novos)} anúncios")
@@ -193,7 +196,7 @@ def _item_para_listing(item: dict, portal: Portal) -> Optional[Listing]:
             banheiros  = int(banheiros_list[0]) if banheiros_list else None,
             vagas      = int(vagas_list[0]) if vagas_list else 0,
             bairro     = addr.get("neighborhood", "") or addr.get("zone", ""),
-            cidade     = addr.get("city", "São Paulo"),
+            cidade     = addr.get("city") or "",
             url        = url_base + ld.get("permalink", ""),
             condominio = _sanitizar_placeholder(extrair_numero(str(preco.get("monthlyCondoFee", "")))),
             iptu       = _sanitizar_placeholder(extrair_numero(str(preco.get("yearlyIptu", "")))),
@@ -316,7 +319,7 @@ def _jsonld_item_para_listing(item: dict, portal: Portal) -> Optional[Listing]:
             quartos   = quartos,
             banheiros = banheiros,
             bairro    = bairro_titulo or end.get("addressLocality", ""),
-            cidade    = cidade_titulo or end.get("addressRegion", "São Paulo"),
+            cidade    = cidade_titulo,
             url       = url,
             descricao = descricao,
             fonte     = portal.lower().replace("_", ""),

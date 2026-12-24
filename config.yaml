@@ -65,6 +65,7 @@ mercado:
   regions:
     sp_capital:
       display_name: "São Paulo - Capital"
+      cidade: "São Paulo"      # só entra anúncio desta cidade
       # Slugs verificados contra a estrutura real dos sites (jun/2026)
       slug_olx: "venda/apartamentos/estado-sp/sao-paulo-e-regiao"
       slug_zap: "sp+sao-paulo"
@@ -140,6 +141,7 @@ mercado:
 
     campinas:
       display_name: "Campinas"
+      cidade: "Campinas"
       slug_olx: "venda/apartamentos/estado-sp/grande-campinas"
       slug_zap: "sp+campinas"
       quintoandar:
@@ -170,6 +172,7 @@ mercado:
 
     piracicaba:
       display_name: "Piracicaba"
+      cidade: "Piracicaba"
       # No OLX, Piracicaba é sub-região de "grande-campinas", não uma
       # região própria — "piracicaba-e-regiao" sozinho não existe e
       # retornaria zero resultados.
@@ -185,12 +188,7 @@ mercado:
         cidade: "Piracicaba"
       preco_max: 500000
       score_minimo: 42
-      cidades_excluidas:
-        - "americana"
-        - "santa barbara d'oeste"
-        - "limeira"
-        - "nova odessa"
-        - "monte mor"
+      cidades_excluidas: []
       bairros_referencia:
         # AINDA NÃO CALIBRADO — estimativa própria, sem validação externa
         "São Dimas":
