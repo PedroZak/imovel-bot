@@ -26,6 +26,7 @@ não é confiável.
 
 import logging
 import time
+from concurrent.futures import ThreadPoolExecutor
 from typing import Optional
 
 import requests
@@ -36,6 +37,7 @@ from utils.bairro import normalizar
 logger = logging.getLogger(__name__)
 
 API_URL = "https://apigw.prod.quintoandar.com.br/house-listing-search/v3/search/list"
+SITE = "https://www.quintoandar.com.br"
 PAGE_SIZE = 50         # com 100 a API devolve uma lista diferente
 MAX_RESULTADOS = 1000  # a API recusa (HTTP 400) paginação além disso
 MAX_DIVISOES = 3
@@ -88,6 +90,30 @@ def buscar(cfg: dict) -> list[Listing]:
                 continue
             encontrados[listing.id] = listing
     return list(encontrados.values())
+
+
+def remover_indisponiveis(listings: list[Listing]) -> list[Listing]:
+    """
+    Tira os anúncios vindos da memória (utils/memoria.py) que já saíram do ar.
+    Os desta rodada a API acabou de devolver, então não são conferidos.
+    """
+    lembrados = [l for l in listings if l.fonte == "quintoandar" and l.visto_por_ultimo]
+    with ThreadPoolExecutor(3) as pool:
+        fora = {l.id for l, saiu in zip(lembrados, pool.map(_saiu_do_ar, lembrados)) if saiu}
+    if fora:
+        logger.info(f"QuintoAndar: {len(fora)} anúncio(s) da memória já saíram do ar")
+    return [l for l in listings if not (l.fonte == "quintoandar" and l.id in fora)]
+
+
+def _saiu_do_ar(listing: Listing) -> bool:
+    """Na dúvida (rede, bloqueio) mantém o anúncio."""
+    try:
+        resp = requests.get(
+            listing.url, headers={"user-agent": HEADERS["user-agent"]}, timeout=20,
+        )
+    except requests.RequestException:
+        return False
+    return "/indisponivel/" in resp.url
 
 
 def _buscar_area(cfg: dict, qa: dict, viewport: dict, nivel: int = 0) -> list[Listing]:
@@ -212,6 +238,12 @@ def _item_para_listing(hit: dict) -> Optional[Listing]:
         if not list_id:
             return None
 
+        # Anúncio de imobiliária parceira tem página própria; em /imovel/ ele
+        # abre como "Imóvel indisponível". O caminho das fotos também difere.
+        classificado = hit.get("origin") == "CLASSIFIED"
+        secao = "classificado" if classificado else "imovel"
+        pasta_foto = "v2/med" if classificado else "fit-in/600x450"
+
         tipo = s.get("type") or "Apartamento"
         bairro = s.get("neighbourhood") or s.get("regionName") or ""
         cidade = s.get("city") or ""
@@ -226,7 +258,7 @@ def _item_para_listing(hit: dict) -> Optional[Listing]:
         local = s.get("location") or {}
 
         fotos = [
-            f"https://quintoandar.com.br/img/v2/med/{img}"
+            f"{SITE}/img/{pasta_foto}/{img}"
             for img in (s.get("imageList") or [])[:3]
         ]
 
@@ -240,7 +272,7 @@ def _item_para_listing(hit: dict) -> Optional[Listing]:
             vagas=s.get("parkingSpaces") or 0,
             bairro=bairro,
             cidade=cidade,
-            url=f"https://www.quintoandar.com.br/imovel/{list_id}/comprar",
+            url=f"{SITE}/{secao}/{list_id}/comprar",
             condominio=condominio,
             endereco=s.get("address"),
             lat=local.get("lat"),

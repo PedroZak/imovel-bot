@@ -243,6 +243,7 @@ def _coletar_e_pontuar(cfg: dict, label: str = "") -> tuple:
     )
     for item in saude:
         item["recuperados"] = recuperados.get(item["chave"], 0)
+    listings = quintoandar.remover_indisponiveis(listings)
 
     aprovados = scorer_mercado.filtrar_e_ordenar(listings, cfg)
     logger.info(f"⭐ {len(aprovados)} aprovados" + (f" [{label}]" if label else ""))

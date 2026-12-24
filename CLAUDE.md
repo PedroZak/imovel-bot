@@ -960,6 +960,17 @@ cronológica:
     - `desconto_max_pct` (só SP, 0.60): 34 dos 227 aprovados eram cadastro
       errado (7.240 m²; 269 m² com 1 quarto) e tinham nota altíssima.
 
+32. **Links "Imóvel indisponível" e fotos quebradas no QuintoAndar
+    (24/12/2026)** — a API mistura anúncio próprio (`origin` TRANSACTIONAL) e
+    de imobiliária parceira (CLASSIFIED); este só abre em
+    `/classificado/{id}/comprar`, e em `/imovel/` aparece como indisponível
+    (~60% dos cards). Foto também difere: próprio em
+    `/img/fit-in/600x450/`, classificado em `/img/v2/med/` (trocados dão 404). `remover_indisponiveis()` abre a
+    página dos anúncios vindos da memória e tira os que saíram do ar.
+    - Sem o parâmetro `fields`, a API devolve nos classificados `dejavuid`
+      (id do mesmo imóvel entre anunciantes), número do prédio e `sourceLink`:
+      útil pra agrupar melhor.
+
 ## Backlog conhecido (não resolvido, com contexto)
 
 - **Campinas/Piracicaba com calibragem fraca** — sem fonte tipo Atlas
