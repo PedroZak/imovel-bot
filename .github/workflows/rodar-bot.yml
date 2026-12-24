@@ -35,13 +35,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      # Cache tem que cobrir vistos.db (histórico de preços/geo_cache) E os
-      # 2 caches do dashboard (data/_dash_cache_mercado.html /
-      # _dash_cache_leilao.html) — sem isso, cada rodada do Actions começa
-      # de um checkout LIMPO, sem os arquivos que notifier/dashboard.py usa
-      # pra reaproveitar a aba do tier que não rodou agora (ver
-      # notifier/dashboard.py e CLAUDE.md "Bugs corrigidos" #11): rodar só
-      # Tier 3 apagaria a aba de Mercado do site publicado (e vice-versa).
+      # Além do banco, os HTMLs de cache: sem eles, rodar um tier apagaria a
+      # aba do outro no site publicado (ver notifier/dashboard.py).
       - name: Restore cache
         uses: actions/cache@v4
         with:
@@ -68,15 +63,8 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
 
-      # Recalibra as referências de preço (Atlas + mediana móvel) antes de
-      # cada rodada, não só no agendamento mensal de calibragem.yml — pedido
-      # do usuário, que roda tudo pelo GitHub e não quer esperar o dia 1º
-      # pra ver preço de referência atualizado. Escreve
-      # referencias_calibradas.yaml só no checkout desta rodada (sem
-      # commit — quem persiste no repo continua sendo calibragem.yml,
-      # mensal); main.py:_mesclar_calibragem lê esse arquivo local na
-      # sequência, no mesmo job. continue-on-error pra nunca travar a busca
-      # de imóveis por causa de uma falha do Atlas (ex: site fora do ar).
+      # Vale só para esta rodada; quem grava no repositório é o calibragem.yml.
+      # Falha do Atlas não pode travar a busca.
       - name: Calibrar referências de preço
         continue-on-error: true
         run: python -m calibragem.calibrar

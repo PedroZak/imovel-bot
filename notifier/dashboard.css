@@ -152,10 +152,7 @@ main { padding: 1.25rem 1.5rem 6rem; max-width: 1400px; margin: 0 auto; }
 .card-local { color: var(--muted); font-size: 0.85rem; }
 .card-stats { display: flex; flex-wrap: wrap; gap: 0.6rem; font-size: 0.9rem; }
 .card-stats.secundario { color: var(--muted); font-size: 0.82rem; }
-.card-delta { font-size: 0.82rem; font-weight: 600; }
-.card-delta.delta-baixo  { color: var(--tier-alto); }
-.card-delta.delta-alto   { color: var(--danger); }
-.card-delta.delta-neutro { color: var(--muted); }
+.card-delta { color: var(--tier-alto); font-size: 0.82rem; font-weight: 600; }
 
 /* Detalhe de pontuação — colapsado por padrão, mesmo padrão do bloco
    de filtros: card fica escaneável, quem quiser a razão do score expande. */

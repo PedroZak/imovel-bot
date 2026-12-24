@@ -20,6 +20,7 @@ var _ORDENS = {
   'score-desc':  ['score', -1], 'score-asc':   ['score', 1],
   'preco-asc':   ['preco', 1],  'preco-desc':  ['preco', -1],
   'area-desc':   ['area', -1],  'area-asc':    ['area', 1],
+  'distancia-asc': ['distancia', 1],
   'precom2-asc': ['precom2', 1], 'precom2-desc': ['precom2', -1],
 };
 
@@ -44,9 +45,10 @@ function aplicarFiltros() {
   var precoMax = parseFloat(document.getElementById('preco-max').value);
   var areaMin  = parseFloat(document.getElementById('area-min').value);
   var areaMax  = parseFloat(document.getElementById('area-max').value);
+  var distMax  = parseFloat(document.getElementById('distancia-max').value);
   var ordem    = _ORDENS[document.getElementById('ordenar').value] || _ORDENS['score-desc'];
 
-  var ativos = [precoMin, precoMax, areaMin, areaMax].filter(function(v) { return !isNaN(v); }).length;
+  var ativos = [precoMin, precoMax, areaMin, areaMax, distMax].filter(function(v) { return !isNaN(v); }).length;
   var badge = document.getElementById('filtros-badge');
   if (badge) {
     badge.textContent = ativos;
@@ -64,12 +66,15 @@ function aplicarFiltros() {
       if (!isNaN(precoMax) && preco > precoMax) visivel = false;
       if (!isNaN(areaMin)  && area  < areaMin)  visivel = false;
       if (!isNaN(areaMax)  && area  > areaMax)  visivel = false;
+      // Card sem distância conhecida (interior, OLX, ZAP) não é escondido.
+      if (!isNaN(distMax) && parseFloat(card.dataset.distancia) > distMax) visivel = false;
       card.dataset.passa = visivel ? '1' : '';
     });
 
     cards.sort(function(a, b) {
-      var va = parseFloat(a.dataset[ordem[0]]);
-      var vb = parseFloat(b.dataset[ordem[0]]);
+      var va = parseFloat(a.dataset[ordem[0]] || Infinity);
+      var vb = parseFloat(b.dataset[ordem[0]] || Infinity);
+      if (va === vb) va = vb = 0;  // Infinity - Infinity daria NaN
       return (va - vb) * ordem[1]
         || (parseFloat(b.dataset.desconto) || 0) - (parseFloat(a.dataset.desconto) || 0);
     });
@@ -97,6 +102,7 @@ function limparFiltros() {
   document.getElementById('preco-max').value = '';
   document.getElementById('area-min').value = '';
   document.getElementById('area-max').value = '';
+  document.getElementById('distancia-max').value = '';
   document.getElementById('ordenar').value = 'score-desc';
   atualizar();
 }

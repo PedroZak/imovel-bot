@@ -1,9 +1,4 @@
-"""
-scorers/base.py
-───────────────
-Tipos de retorno compartilhados pelos scorers.
-Separados aqui para que notifier/dashboard.py importe sem circular.
-"""
+"""Tipos devolvidos pelos scorers."""
 
 from dataclasses import dataclass, field
 from typing import Optional, TYPE_CHECKING
@@ -15,20 +10,17 @@ if TYPE_CHECKING:
 @dataclass
 class ScoreResult:
     """Resultado do scorer de mercado."""
-    listing:            "Listing"
-    score:              float
-    breakdown:          dict
-    justificativas:     list[str]
-    passou:             bool
-    motivo_reprovacao:  Optional[str] = None
+    listing:           "Listing"
+    score:             float = 0
+    breakdown:         dict  = field(default_factory=dict)
+    passou:            bool  = False
+    motivo_reprovacao: Optional[str] = None
 
-    # Delta vs referência do bairro (preenchido só quando passou dos
-    # filtros hard — ver scorers/mercado.py:avaliar()). desconto_pct
-    # positivo = preço/m² abaixo da mediana do bairro (bom negócio);
-    # negativo = acima. referencia_m2 é a mediana de venda real (ITBI,
-    # não preço de anúncio) usada como base da comparação.
-    desconto_pct:       Optional[float] = None
-    referencia_m2:      Optional[float] = None
+    # Preenchidos só em quem passa dos filtros.
+    desconto_pct:      Optional[float] = None   # abaixo da referência do bairro
+    referencia_m2:     Optional[float] = None
+    distancia_km:      Optional[float] = None   # até o trabalho, em linha reta
+    retorno_mensal:    Optional[float] = None   # aluguel menos custos / preço
 
     # Análise de flip (compra + reforma + venda) — ver scorers/flip.py.
     # None quando não dá pra estimar com segurança (falta quartos,
@@ -42,28 +34,9 @@ class ScoreResult:
 @dataclass
 class FlipResult:
     """
-    Estimativa de negócio de flip (compra, reforma padrão média, venda)
-    pra um ScoreResult já aprovado. Ver scorers/flip.py:calcular().
-
-    Todo custo de reforma aqui é ESTIMATIVA — não vem de nenhuma fonte
-    de dado real, é um modelo simples por cômodo configurado em
-    config.yaml:reforma (curado à mão, ajuste pelos seus números reais
-    de obra). valor_venda_esperado usa a MEDIANA de venda real do
-    bairro (mesma referência do desconto_pct) como piso conservador —
-    um imóvel reformado tende a vender ACIMA da mediana (que mistura
-    unidades reformadas e não-reformadas), então isso é uma margem de
-    segurança, não uma previsão otimista.
-
-    custo_manutencao_estimado cobre condomínio+IPTU durante os meses
-    de reforma + meses até vender (config.yaml:reforma.meses_reforma_
-    estimado/meses_venda_estimado) — NÃO temos dado real de prazo médio
-    de venda por bairro (nem Atlas nem os scrapers têm isso hoje), então
-    esses meses são estimativa manual, igual o custo de reforma.
-
-    margem_pct NÃO desconta custos de transação (ITBI, corretagem,
-    imposto de renda sobre ganho de capital) — o limiar de "bom
-    negócio" em config.yaml:reforma.margem_minima_pct deve ser generoso
-    o bastante pra cobrir isso.
+    Compra, reforma e venda (scorers/flip.py). A venda usa a referência do
+    bairro, sem prêmio pela reforma; a margem não desconta ITBI, corretagem
+    nem imposto sobre o ganho.
     """
     quartos:                  int
     banheiros:                int

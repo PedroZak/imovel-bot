@@ -15,6 +15,7 @@ import requests
 
 from scrapers.base import Listing
 from utils.bairro import mesma_cidade
+from utils.text import sanitizar_placeholder
 
 logger = logging.getLogger(__name__)
 
@@ -218,13 +219,6 @@ def _item_para_listing(hit: dict) -> Optional[Listing]:
         bairro = s.get("neighbourhood") or s.get("regionName") or ""
         cidade = s.get("city") or ""
 
-        # iptuPlusCondominium vem somado, sem separar — jogado inteiro
-        # em condominio. O scorer soma condomínio + iptu/12 de qualquer
-        # forma pro carry mensal (scorers/mercado.py:_calcular_metricas),
-        # então o total da conta bate igual; só o breakdown individual
-        # "condomínio vs IPTU" não fica exato pra essa fonte.
-        condominio = s.get("iptuPlusCondominium")
-
         local = s.get("location") or {}
 
         fotos = [
@@ -243,7 +237,8 @@ def _item_para_listing(hit: dict) -> Optional[Listing]:
             bairro=bairro,
             cidade=cidade,
             url=f"{SITE}/{secao}/{list_id}/comprar",
-            condominio=condominio,
+            # Condomínio + IPTU mensal, já somados pela API.
+            condominio=sanitizar_placeholder(s.get("iptuPlusCondominium")),
             endereco=s.get("address"),
             lat=local.get("lat"),
             lng=local.get("lon"),

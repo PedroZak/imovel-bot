@@ -1,27 +1,9 @@
 """
 scorers/flip.py
 ────────────────
-Estimativa de negócio de flip: compra, reforma padrão média, venda.
-
-Modelo de custo de reforma por cômodo — quarto e banheiro são
-cobrados por unidade (custam mais por serem itens específicos:
-revestimento, louças/metais no banheiro; piso/elétrica/pintura no
-quarto), cozinha e sala são fixos (todo apartamento tem exatamente 1
-de cada, no modelo "padrão médio" — não tenta diferenciar cozinha
-americana de cozinha fechada, por exemplo), e um custo geral por m²
-cobre acabamento comum ao apartamento inteiro (piso de área comum,
-pintura geral, parte elétrica/hidráulica que não é específica de
-banheiro/cozinha).
-
-Todos os valores em config.yaml:reforma são estimativa inicial —
-curados à mão, precisam ser ajustados com dado real de obra do
-usuário ao longo do tempo (mesmo espírito de bairros_referencia pra
-Campinas/Piracicaba: começa com estimativa, refina depois).
-
-Só calcula quando há dado suficiente pra confiar no resultado — sem
-quartos, banheiros ou referência de bairro, retorna None (mesma
-filosofia dos filtros hard do scorer de mercado: não adivinha dado
-que não tem).
+Estimativa de compra, reforma padrão médio e venda. Quarto e banheiro têm
+custo por unidade; cozinha e sala, fixo; o resto, por m². Os valores vêm de
+config.yaml:reforma e são estimativas a calibrar com obra real.
 """
 
 from __future__ import annotations
@@ -58,10 +40,7 @@ def calcular(r: "ScoreResult", cfg: dict) -> Optional[FlipResult]:
         + l.area * rf.get("custo_area_comum_m2", 150)
     )
 
-    # Custo de manter o imóvel (condomínio + IPTU) durante a reforma e
-    # até vender. Sem dado real de prazo de venda por bairro (nem Atlas
-    # nem os scrapers têm isso), os meses são estimativa manual — ver
-    # docstring do módulo e comentário em config.yaml:reforma.
+    # Condomínio e IPTU enquanto reforma e até vender.
     meses_reforma = rf.get("meses_reforma_estimado", 3)
     meses_venda   = rf.get("meses_venda_estimado", 6)
     carry_mensal  = (l.condominio or 0) + (l.iptu or 0) / 12

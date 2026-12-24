@@ -1,12 +1,6 @@
 # Configuração do imovel-bot (Domus). Editado só à mão; ver README.
 
-# ── Geo ──────────────────────────────────────────────────────
-geo:
-  escritorio_lat:   -23.5874   # Leopoldo Couto de Magalhães Jr, 700
-  escritorio_lng:   -46.6785
-  distancia_max_km:  3.0       # raio de caminhada
-
-# ── Filtros e parâmetros de mercado (Tier 1) ─────────────────
+# ── Mercado ───────────────────────────────────────────────────
 mercado:
   # Padrões; cada região em `regions` pode sobrepor qualquer um.
 
@@ -17,21 +11,9 @@ mercado:
   quartos_min:    1             # studio eliminado
   condominio_max: 1000          # R$/mês
 
-  score_minimo: 60              # 0–100
+  score_minimo: 60              # 0–100, ver scorers/mercado.py
 
-  # Cenário de financiamento C — 30% de entrada, ~11% a.a., 360 meses
-  # (tabela PRICE). A parcela NÃO é um valor fixo: o scorer calcula
-  # dinamicamente por imóvel a partir do preço, usando estes parâmetros.
-  # Necessário com multi-região — preços variam muito entre SP capital,
-  # Campinas e Piracicaba, e uma parcela fixa distorceria o yield exigido.
-  financiamento_taxa_anual:  0.11   # ~11% a.a.
-  financiamento_prazo_meses: 360
-  financiamento_entrada_pct: 0.30   # 30% de entrada
-  cobertura_alvo:            0.40   # aluguel cobre cond + IPTU + 40% da parcela
-
-  # Yield threshold (referência aproximada — o mínimo real é calculado
-  # dinamicamente por imóvel via _estimar_parcela_mensal() no scorer)
-  yield_otimo_mensal:  0.0055   # 6,6% a.a. → pontuação máxima
+  desconto_min_pct: 0.10        # só o que está abaixo da referência do bairro
 
   regions:
     sp_capital:
@@ -56,9 +38,10 @@ mercado:
       preco_max: 500000
       # R$1.500 (era 1.000): o QuintoAndar informa condomínio + IPTU somados.
       condominio_max: 1500
-      # 80 (era 60): com a busca por bairro, quase tudo que passa nos filtros
-      # tirava mais de 60 e a nota não separava nada.
-      score_minimo: 80
+      # Só entra imóvel a até raio_max_km do trabalho (Leopoldo Couto de
+      # Magalhães Jr., 700), em linha reta.
+      trabalho: {lat: -23.5874, lng: -46.6785}
+      raio_max_km: 4
       # Daí pra cima é tratado como erro de cadastro. Só em SP, onde a
       # referência é venda real (ITBI); no interior ela é estimativa.
       desconto_max_pct: 0.60
@@ -71,13 +54,8 @@ mercado:
         "Vila Mariana":
           compra_m2: 10801
           aluguel_m2: 76
-        # Paraíso e Vila Clementino não têm página própria no Atlas (404)
-        # — o site trata os dois como parte de Vila Mariana. Pedido do
-        # usuário (22/09/2026): usar o mesmo valor de Vila Mariana pros
-        # dois. calibragem/atlas.py:_ALIAS_ATLAS já busca a página de
-        # Vila Mariana automaticamente quando calibrar esses bairros —
-        # os valores abaixo são só o ponto de partida antes da primeira
-        # calibragem rodar.
+        # Paraíso e Vila Clementino usam o valor de Vila Mariana: o Atlas
+        # não tem página para eles (calibragem/atlas.py:_ALIAS_ATLAS).
         "Paraíso":
           compra_m2: 10801
           aluguel_m2: 76
@@ -110,7 +88,6 @@ mercado:
           taquaral: {north: -22.870, south: -22.900, east: -47.036, west: -47.070}
           mansoes_e_parque_universidades: {north: -22.820, south: -22.860, east: -47.030, west: -47.075}
       preco_max: 600000
-      score_minimo: 45
       bairros_referencia:
         # AINDA NÃO CALIBRADO — estimativa própria, sem validação externa
         "Cambuí":
@@ -142,7 +119,6 @@ mercado:
         areas:
           regiao: {north: -22.40, south: -23.05, east: -47.30, west: -47.95}
       preco_max: 500000
-      score_minimo: 42
       bairros_referencia:
         # AINDA NÃO CALIBRADO — estimativa própria, sem validação externa
         "São Dimas":
@@ -159,24 +135,9 @@ mercado:
           aluguel_m2: 38
 
 # ── Reforma (análise de flip: compra + reforma + venda) ───────
-# ESTIMATIVA INICIAL — nenhum valor abaixo vem de fonte de dado real,
-# é um modelo simples por cômodo (ver scorers/flip.py). Troque pelos
-# seus números reais de obra conforme for tendo experiência — mesmo
-# espírito das bairros_referencia de Campinas/Piracicaba (começa
-# estimado, refina depois). "Padrão médio" = acabamento intermediário,
-# sem luxo (porcelanato/laminado padrão, metais/louças linha média).
-#
-# Cards de flip só aparecem quando o anúncio tem quartos E banheiros
-# capturados pelo scraper — sem isso a conta não roda (ver
-# scorers/flip.py:calcular). margem_pct NÃO desconta ITBI, corretagem
-# nem IR sobre ganho de capital — margem_minima_pct deve ser generosa
-# o bastante pra cobrir isso.
-#
-# meses_reforma_estimado / meses_venda_estimado: usados pra cobrar
-# condomínio+IPTU do período inteiro (compra → reforma → anúncio →
-# venda). NÃO temos prazo médio de venda real por bairro — nem o
-# Atlas nem os scrapers têm esse dado hoje (ver conversa/CLAUDE.md) —
-# então isso é estimativa manual, ajuste com sua experiência.
+# Estimativas iniciais, sem fonte real: troque pelos seus números de obra.
+# A margem não desconta ITBI, corretagem nem IR; margem_minima_pct precisa
+# cobrir isso. Ver scorers/flip.py.
 reforma:
   custo_quarto:          8000    # R$ por quarto (piso, pintura, elétrica do cômodo)
   custo_banheiro:        12000   # R$ por banheiro (troca de louças/metais/box/revestimento)
@@ -187,41 +148,18 @@ reforma:
   meses_venda_estimado:   6      # meses pagando condomínio/IPTU até vender, após anunciar
   margem_minima_pct:     0.20    # abaixo disso = "margem apertada"; negativo = "não compensa"
 
-# ── Filtros de leilão (Tier 3 — ON HOLD) ──────────────────────
-# apenas_desocupados foi REMOVIDO — a Caixa parou de publicar ocupação
-# por imóvel (confirmado ao vivo, set/2026; ver docstring de
-# scrapers/caixa_leilao.py). Pra fontes que informam ocupação de
-# verdade (Resale), o scorer volta a tratar como filtro hard — ver
-# scorers/leilao.py.
+# ── Leilão ────────────────────────────────────────────────────
 leilao:
   estados:  ["SP"]
-  # Nomes de cidade "livres" — usado pelas duas fontes. scrapers/resale.py
-  # filtra por texto direto (a API não tem filtro de cidade que funcione,
-  # ver docstring do módulo). scrapers/caixa_leilao.py traduz cada nome
-  # pro código interno da Caixa via _CODIGO_CIDADE_SP (mapa fixo, só SP
-  # capital/Campinas/Piracicaba cadastrados — adicionar cidade nova aqui
-  # exige também adicionar o código lá). Mesmas 3 regiões do Tier 1.
+  # Cidade nova exige também o código em scrapers/caixa_leilao.py.
   cidades: ["São Paulo", "Campinas", "Piracicaba"]
   tipo:     "apartamento"
   desconto_minimo:    25
   score_minimo: 50
-  # Adicionado 12/09/2026 (revisão de filtros, pedido do usuário) —
-  # scorers/leilao.py não tinha teto de preço; um imóvel de R$2M com
-  # bom desconto% passava batido, mesmo fora do orçamento do usuário.
-  # area_min foi cogitado mas descartado (13/09/2026) — usuário decidiu
-  # manter qualquer metragem em leilão, sem piso.
-  preco_max: 500000    # mesmo orçamento do Tier 1 (config.mercado)
-  # Teto de imóveis com detalhe buscado POR CIDADE (1 request cada, é o
-  # único jeito de saber a avaliação/desconto real — ver docstring do
-  # scraper). Uma busca sem filtro de bairro em sp_capital já trouxe
-  # >500 imóveis num teste ao vivo; sem teto isso demoraria muito e
-  # martelaria o site à toa. Com 3 cidades, o pior caso é 3×max_detalhes
-  # requests numa rodada.
+  preco_max: 500000
+  # Por cidade: a Caixa exige 1 consulta por imóvel para saber a avaliação.
   max_detalhes: 150
-  # Resale não tem filtro de cidade/estado que funcione via API (ver
-  # docstring de scrapers/resale.py) — pagina tudo e filtra no Python,
-  # por isso o teto aqui é de PÁGINAS (10 imóveis cada), não imóveis.
   resale_max_paginas: 20
 
 # ── Banco de dados ────────────────────────────────────────────
-db_path: "data/vistos.db"       # historico de preços + geo_cache (mesma base)
+db_path: "data/vistos.db"       # histórico de preços e memória de anúncios

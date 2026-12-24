@@ -23,6 +23,7 @@ from typing import Optional, TYPE_CHECKING
 
 import yaml
 
+from scorers.mercado import PESOS
 from utils.memoria import DIAS_RETENCAO
 
 if TYPE_CHECKING:
@@ -69,16 +70,11 @@ _CACHE_MERCADO = "data/_dash_cache_mercado.html"
 _CACHE_LEILAO  = "data/_dash_cache_leilao.html"
 
 # chave do breakdown → (label de exibição, pontuação máxima do critério)
-# ver scorers/mercado.py — docstring do módulo + cada função _criterio_*
-_CRITERIOS = {
-    "preco":  ("Preço/m²",        35),
-    "yield":  ("Yield",           25),
-    "walk":   ("Caminhabilidade",  8),
-    "carry":  ("Condomínio",      20),
-    "bairro": ("Bairro-alvo",     10),
-    "area":   ("Metragem",        10),
-    "bonus":  ("Bônus",           20),
+_LABELS = {
+    "preco": "Preço/m²", "distancia": "Distância do trabalho", "retorno": "Retorno com aluguel",
+    "condominio": "Condomínio", "area": "Metragem", "vaga": "Vaga",
 }
+_CRITERIOS = {k: (_LABELS[k], peso) for k, peso in PESOS.items()}
 
 # ver scorers/leilao.py — docstring do módulo + cada função _criterio_*
 _CRITERIOS_LEILAO = {
@@ -446,6 +442,7 @@ def _montar_controles() -> str:
         <option value="preco-desc">Preço (maior primeiro)</option>
         <option value="area-desc">Área (maior primeiro)</option>
         <option value="area-asc">Área (menor primeiro)</option>
+        <option value="distancia-asc">Mais perto do trabalho</option>
         <option value="precom2-asc">Preço/m² (menor primeiro)</option>
         <option value="precom2-desc">Preço/m² (maior primeiro)</option>
       </select>
@@ -454,6 +451,7 @@ def _montar_controles() -> str:
     <label>Preço máx. <input type="number" id="preco-max" oninput="atualizar()" placeholder="R$"></label>
     <label>Área min. <input type="number" id="area-min" oninput="atualizar()" placeholder="m²"></label>
     <label>Área máx. <input type="number" id="area-max" oninput="atualizar()" placeholder="m²"></label>
+    <label>Distância máx. <input type="number" id="distancia-max" step="0.5" oninput="atualizar()" placeholder="km"></label>
     <button type="button" onclick="limparFiltros()">Limpar filtros</button>
   </div>
 </details>"""
@@ -495,12 +493,19 @@ def _montar_card_mercado(r: "ScoreResult") -> str:
     else:
         foto_html = '<div class="sem-foto">sem foto</div>'
 
-    just_html = "".join(f"<li>{_esc(j)}</li>" for j in r.justificativas)
-    justificativas_html = f'<ul class="justificativas">{just_html}</ul>' if just_html else ""
-    detalhes_html = _montar_breakdown(r.breakdown) + justificativas_html + _montar_flip(r)
+    detalhes_html = (
+        _montar_breakdown(r.breakdown)
+        + f'<div>Retorno estimado: {_fmt_dec(r.retorno_mensal * 100, 2)}% ao mês</div>'
+        + _montar_flip(r)
+    )
+    if r.distancia_km is not None:
+        distancia = f" · {_fmt_dec(r.distancia_km)} km do trabalho"
+    else:
+        distancia = " · distância não informada" if "distancia" in r.breakdown else ""
 
     return f"""<article class="card{' card-antigo' if l.visto_por_ultimo else ''}" data-score="{r.score}" data-preco="{l.preco or ''}" \
-data-area="{l.area or ''}" data-precom2="{l.preco_m2 or ''}" data-desconto="{r.desconto_pct or 0:.4f}">
+data-area="{l.area or ''}" data-precom2="{l.preco_m2 or ''}" data-desconto="{r.desconto_pct or 0:.4f}" \
+data-distancia="{'' if r.distancia_km is None else round(r.distancia_km, 2)}">
   <div class="card-foto">
     {foto_html}
     <span class="badge-foto badge-fonte-foto" title="Fonte: {l.fonte}">{fonte_emoji}</span>
@@ -509,7 +514,7 @@ data-area="{l.area or ''}" data-precom2="{l.preco_m2 or ''}" data-desconto="{r.d
   <div class="card-corpo">
     <div class="card-preco">{_fmt_brl(l.preco)}</div>
     <div class="card-titulo">{_esc(l.titulo)}</div>
-    <div class="card-local">📍 {_esc(l.bairro)}, {_esc(l.cidade)}</div>
+    <div class="card-local">📍 {_esc(l.bairro)}, {_esc(l.cidade)}{distancia}</div>
     {_montar_visto(l)}
     <div class="card-stats">
       <span>📐 {_fmt_m2(l.area)}</span>
@@ -553,25 +558,11 @@ def _montar_similares(similares: list) -> str:
 
 
 def _montar_delta_bairro(r: "ScoreResult") -> str:
-    """
-    Delta entre o preço/m² do anúncio e a mediana de venda real (ITBI)
-    do bairro — refs[bairro_key]['compra_m2'], calculado no scorer
-    (scorers/mercado.py:_calcular_metricas) e exposto via
-    ScoreResult.desconto_pct/referencia_m2. Não é "preço médio" nem
-    "preço máximo" (o Atlas não expõe isso, só a mediana) — só a
-    mediana mesmo, mas é dado de venda real, não preço de anúncio.
-    """
-    if r.desconto_pct is None or not r.referencia_m2:
-        return ""
-
-    pct = r.desconto_pct * 100
-    ref_txt = f"{_fmt_brl(r.referencia_m2)}/m²"
-
-    if pct > 0.5:
-        return f'<div class="card-delta delta-baixo">🟢 {pct:.0f}% abaixo da mediana do bairro ({ref_txt})</div>'
-    if pct < -0.5:
-        return f'<div class="card-delta delta-alto">🔴 {abs(pct):.0f}% acima da mediana do bairro ({ref_txt})</div>'
-    return f'<div class="card-delta delta-neutro">⚖️ Na mediana do bairro ({ref_txt})</div>'
+    # Em SP a referência é venda real (ITBI); no interior, mediana de anúncios.
+    return (
+        f'<div class="card-delta">🟢 {r.desconto_pct:.0%} abaixo da referência do bairro '
+        f'({_fmt_brl(r.referencia_m2)}/m²)</div>'
+    )
 
 
 _FLIP_VEREDITO = {
@@ -692,12 +683,16 @@ def _fmt_brl(v) -> str:
     return f"R${v:,.0f}" if v else "—"
 
 
+def _fmt_dec(v: float, casas: int = 1) -> str:
+    return f"{v:.{casas}f}".replace(".", ",")
+
+
 def _fmt_m2(v) -> str:
     return f"{v:.0f}m²" if v else "—"
 
 
 def _tier_score(score: float) -> str:
-    if score >= 80:
+    if score >= 75:
         return "tier-alto"
     if score >= 65:
         return "tier-medio"

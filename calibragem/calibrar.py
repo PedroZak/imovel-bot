@@ -102,8 +102,7 @@ def calibrar_regiao_por_historico(
 def comparar_e_sinalizar(cfg: dict, calibrado: dict) -> list[dict]:
     """
     Compara os novos valores contra o config.yaml atual e retorna
-    a lista de divergências acima da tolerância — é o que vira o
-    relatório de "distorções" enviado no Telegram.
+    a lista de divergências acima da tolerância.
     """
     divergencias = []
     regions = cfg.get("mercado", {}).get("regions", {})

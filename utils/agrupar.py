@@ -9,7 +9,7 @@ pra separar os dois casos, então nada é descartado — os demais ficam em
 
 from scrapers.base import Listing
 from utils.bairro import normalizar
-from utils.geo import _haversine
+from utils.geo import distancia_km
 
 DISTANCIA_KM = 0.15   # a mesma rua pode ter vários quilômetros
 
@@ -47,6 +47,6 @@ def _parecidos(a: Listing, b: Listing) -> bool:
         if normalizar(a.endereco) != normalizar(b.endereco):
             return False
         if a.lat and a.lng and b.lat and b.lng:
-            return _haversine(a.lat, a.lng, b.lat, b.lng) <= DISTANCIA_KM
+            return distancia_km(a.lat, a.lng, b.lat, b.lng) <= DISTANCIA_KM
     # Sem endereço ou coordenada, só o preço praticamente igual sustenta.
     return abs(a.preco - b.preco) <= 0.01 * a.preco

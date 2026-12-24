@@ -62,17 +62,8 @@ def extrair_quartos(texto: str) -> Optional[int]:
 
 
 def sanitizar_placeholder(valor: Optional[float]) -> Optional[float]:
-    """
-    OLX/ZAP mostram 'R$ 1' quando o anunciante não preenche condomínio
-    ou IPTU — é o placeholder de "não informado" do próprio site, não
-    um valor real. Sem esse tratamento, o scorer trataria R$1 como
-    condomínio excelente ao invés de dado ausente. Normaliza para
-    None (mesmo tratamento de "campo vazio" usado no resto do pipeline).
-    Compartilhado entre olx.py e zap.py — os dois têm o mesmo problema.
-    """
-    if valor is not None and valor <= 1:
-        return None
-    return valor
+    """Os portais mostram R$ 1 (ou -1, 0, 2) quando o campo não foi preenchido."""
+    return valor if valor is not None and valor >= 20 else None
 
 
 def para_float(v) -> Optional[float]:
